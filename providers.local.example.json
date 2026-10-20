@@ -1,0 +1,15 @@
+{
+  "openai": "sk-…",
+  "google": "AIza…",
+  "stability": "sk-…",
+  "replicate": "r8_…",
+  "fal": "key-id:key-secret",
+  "runway": "key_…",
+  "luma": "luma-…",
+  "comfyui": "http://127.0.0.1:8188",
+  "comfyuiImageWorkflow": "examples/comfyui/sdxl-txt2img.api.json",
+  "comfyuiVideoWorkflow": "",
+  "a1111": "http://127.0.0.1:7860",
+  "custom": "http://127.0.0.1:9000/generate",
+  "customToken": ""
+}

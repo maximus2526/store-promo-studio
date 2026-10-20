@@ -32,6 +32,7 @@ import { ROOT } from './src/render/browser.js';
 import { captureSite } from './src/capture/site.js';
 import { startMonitor, listenWithFallback } from './src/render/monitor.js';
 import { resolvePresets, catalog, STYLES } from './src/presets/index.js';
+import { PROVIDERS, providerStatus, loadGenCredentials, normaliseJob, runJob } from './src/generate/index.js';
 import { preflight } from './src/render/preflight.js';
 import { buildSocialKit, publishKit } from './src/social/index.js';
 import { importMedia } from './src/media/import.js';
@@ -58,6 +59,22 @@ const { positionals, values: o } = parseArgs({
     quality: { type: 'string' },
     preview: { type: 'boolean', default: false },
     listen: { type: 'boolean', default: false },
+    // AI generation (see `node cli.js generate --list`)
+    kind: { type: 'string' },
+    provider: { type: 'string' },
+    prompt: { type: 'string' },
+    negative: { type: 'string' },
+    count: { type: 'string' },
+    aspect: { type: 'string' },
+    image: { type: 'string' },
+    'image-url': { type: 'string' },
+    duration: { type: 'string' },
+    model: { type: 'string' },
+    workflow: { type: 'string' },
+    endpoint: { type: 'string' },
+    seed: { type: 'string' },
+    import: { type: 'boolean', default: false },
+    list: { type: 'boolean', default: false },
     blur: { type: 'string' },
     format: { type: 'string' },
     t: { type: 'string', default: '1,3.5,5,7.5,9.5,11,13,15' },
@@ -134,7 +151,7 @@ async function loadProject() {
   return { file, raw, config, work };
 }
 
-const P = ['new', 'import'].includes(cmd) || (cmd === 'presets' && !o.preview && !o.listen) ? null : await loadProject();
+const P = ['new', 'import'].includes(cmd) || (cmd === 'presets' && !o.preview && !o.listen) || (cmd === 'generate' && o.list) ? null : await loadProject();
 const FORMAT = P?.config.format?.name || 'landscape';
 const PROJECT_FORMAT = P ? resolveConfig(JSON.parse(await readFile(P.file, 'utf8'))).format.name : 'landscape';
 const WORK = P?.work;
@@ -483,7 +500,47 @@ async function presets() {
   }
 }
 
+// `generate`: AI images / clips from cloud or local providers into
+// work/<name>/gen/. One job from flags, or every job in the project's
+// "generate": [...] list. --import turns everything generated so far into a
+// media-mode montage project <name>-media.
+async function generate() {
+  if (o.list) {
+    console.log('Providers (cloud + local) — model ids are defaults, override with --model:\n');
+    for (const p of providerStatus(loadGenCredentials(ROOT))) {
+      console.log(`  ${p.ready ? '✓' : '·'} ${p.name.padEnd(10)} ${p.kinds.join('+').padEnd(11)} ${p.label}`);
+      console.log(`    ${''.padEnd(10)} ${''.padEnd(11)} model: ${p.model} · ${p.note}`);
+    }
+    console.log('\nKeys: environment variables or providers.local.json (git-ignored). Example:');
+    console.log('  node cli.js generate my-store --provider openai --prompt "hero shot of …" --aspect 9:16 --count 2');
+    console.log('  node cli.js generate my-store --provider runway --kind video --image work/my-store/gen/….png --prompt "slow push-in"');
+    console.log('  node cli.js generate my-store --provider comfyui --workflow examples/comfyui/sdxl-txt2img.api.json --prompt "…"');
+    return;
+  }
+  const outDir = path.join(WORK, 'gen');
+  const aspect = o.aspect || (P.config.format?.height > P.config.format?.width ? '9:16' : '16:9');
+  const fromFlags = o.prompt || o.provider;
+  const jobs = fromFlags
+    ? [{ provider: o.provider, kind: o.kind || 'image', prompt: o.prompt, negative: o.negative, count: o.count, aspect, image: o.image && path.resolve(o.image), imageUrl: o['image-url'], duration: o.duration && num('duration', 5, { min: 1 }), model: o.model, workflow: o.workflow && path.resolve(o.workflow), endpoint: o.endpoint, seed: o.seed && num('seed', 0, { int: true }) }]
+    : (P.config.generate || []).map((j) => ({ ...j, image: j.image && path.resolve(ROOT, j.image), workflow: j.workflow && path.resolve(ROOT, j.workflow) }));
+  if (!jobs.length) throw new Error('Nothing to generate: pass --provider and --prompt, or add a "generate": [{ provider, kind, prompt }] list to the project');
+  const made = [];
+  for (const j of jobs) made.push(...(await runJob(normaliseJob(j, { aspect }), { outDir, root: ROOT })));
+  console.log(`✓ ${made.length} file(s) → ${rel(outDir)}`);
+  if (o.import) {
+    const manifest = JSON.parse(await readFile(path.join(outDir, 'manifest.json'), 'utf8'));
+    const inputs = manifest.items.map((it) => path.join(outDir, it.file));
+    const name = `${P.config.name}-media`;
+    const r = await importMedia({
+      inputs, workDir: path.join(ROOT, 'work', name), name,
+      format: P.config.format?.name || 'reels', title: P.config.lockup?.title || P.config.name, subtitle: P.config.lockup?.tagline, url: P.config.sites?.[0]?.url, force: true,
+    });
+    console.log(`✓ imported ${r.images} image(s), ${r.videos} clip(s) → ${rel(r.projectFile)}\nNext: node cli.js all ${name}`);
+  }
+}
+
 const steps = {
+  generate,
   presets,
   new: newProject,
   import: importCommand,

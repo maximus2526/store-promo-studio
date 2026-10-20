@@ -127,6 +127,43 @@ node cli.js presets my-store --listen     # out/presets/<name>/music-*.mp3 — e
 - **Backgrounds:** `dots`, `grid`, `aurora` (drifting colour blobs), `mesh`, `spotlight`, `lines` and `none`, all tinted with the style colours. Use `"style": { "background": "aurora" }`.
 - **Overlays:** film grain, vignette, flashes and cinematic letterbox bars, controlled by the motion preset.
 
+## AI image and video generation
+
+`node cli.js generate` creates images and clips with a cloud or a local model. The files are saved to `work/<name>/gen/` together with a `manifest.json`. With `--import`, everything generated so far becomes a media-mode montage (`projects/<name>-media.json`).
+
+> **Status:** the provider adapters follow each provider's public API docs but have **not been run against the live services yet**. Model ids are defaults; pass `--model` when a provider renames them.
+
+| Provider | Kind | Key / endpoint | Default model |
+|---|---|---|---|
+| `comfyui` (local) | image + video | `COMFYUI_URL` (default `http://127.0.0.1:8188`) | your workflow (FLUX, SDXL, Wan, LTX-Video…), see [`examples/comfyui`](examples/comfyui) |
+| `a1111` (local) | image | `A1111_URL` (default `http://127.0.0.1:7860`, start with `--api`) | current checkpoint |
+| `custom` (local/private) | image + video | `GEN_ENDPOINT` (+ `GEN_ENDPOINT_TOKEN`) | your server: POST JSON → image/video body or `{ files: [...] }` |
+| `openai` | image | `OPENAI_API_KEY` | `gpt-image-1` (`--image` = edit from a reference) |
+| `google` | image + video | `GEMINI_API_KEY` | Imagen `imagen-4.0-generate-001`, Veo `veo-3.0-generate-001` |
+| `stability` | image | `STABILITY_API_KEY` | `core` (`ultra`, `sd3`) |
+| `replicate` | image + video | `REPLICATE_API_TOKEN` | `black-forest-labs/flux-schnell`, `minimax/video-01` (any `owner/model[:version]`) |
+| `fal` | image + video | `FAL_KEY` | `fal-ai/flux/schnell`, Kling 2.1 text/image-to-video |
+| `runway` | image + video | `RUNWAYML_API_SECRET` | `gen4_image`, `gen4_turbo` (image→video, needs `--image`) |
+| `luma` | image + video | `LUMAAI_API_KEY` | `photon-1`, `ray-2` (`--image-url` for a public keyframe) |
+
+```bash
+node cli.js generate --list                       # providers and which keys are set
+node cli.js generate my-store --provider openai --prompt "lifestyle photo of …" --aspect 9:16 --count 2
+node cli.js generate my-store --provider runway --kind video --image work/my-store/gen/<file>.png --prompt "slow push-in, soft light"
+node cli.js generate my-store --provider comfyui --workflow examples/comfyui/sdxl-txt2img.api.json --prompt "…" --import
+```
+
+Options: `--kind image|video`, `--prompt`, `--negative`, `--count` (images ≤ 8, videos ≤ 2), `--aspect 16:9|9:16|1:1`, `--image file` (image→image / image→video), `--duration` (s), `--model`, `--workflow`, `--endpoint`, `--seed`, `--import`.
+
+Keys come from environment variables or `providers.local.json` (git-ignored; template in `providers.local.example.json`). A project can also list jobs to run with a plain `node cli.js generate <project>`:
+
+```json
+"generate": [
+  { "provider": "fal", "kind": "image", "prompt": "flat lay of …", "count": 3 },
+  { "provider": "google", "kind": "video", "prompt": "macro shot of …", "aspect": "9:16" }
+]
+```
+
 ## Commands
 
 `[project]` is a name from `projects/` or a path to a `.json` file. It defaults to `promo.config.json`.
@@ -142,6 +179,8 @@ node cli.js presets my-store --listen     # out/presets/<name>/music-*.mp3 — e
 | `node cli.js mux [project] [--audio file]` | Merges video and audio, normalized to −14 LUFS / −1 dBTP |
 | `node cli.js stills [project] --t 2,5,9` | Saves review PNGs |
 | `node cli.js preview [project]` | Live loop in your browser |
+| `node cli.js generate [project] --provider p --prompt "…" [--kind video] [--import]` | AI images / clips from cloud or local models → `work/<name>/gen/` |
+| `node cli.js presets [project] [--preview] [--listen]` | Look catalog, style contact sheet, music samples |
 | `node cli.js social [project]` | Captions, thumbnails and a per-platform publish plan in `out/social/<name>/` |
 | `node cli.js publish [project] [--platforms youtube,instagram] [--yes]` | Dry run by default; `--yes` uploads |
 

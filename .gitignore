@@ -5,3 +5,4 @@ work/
 social.local.json
 .env
 .env.*
+providers.local.json
