@@ -1,3 +1,4 @@
+import { domainToUnicode } from 'node:url';
 // Site-derived copy overrides, so captured projects don't keep demo defaults.
 
 const clean = (value) => {
@@ -28,7 +29,7 @@ const GENERIC_LINE_RE =
 const GENERIC_HOST_RE = /^(?:internet|shop|home|магазин|головна)$/i;
 
 const PUBLIC_SUFFIX_RE =
-  /\.(?:co\.uk|com\.ua|co\.nz|co\.za|com\.au|com\.br|co\.jp|myshopify\.com|tastewp\.com|wordpress\.com|wixsite\.com|webflow\.io|com|net|org|io|shop|store|site|online|dev|app|ai|me|us|uk|de|fr|es|it|pl|ua|by|kz|ro|cz|nl|se|no|fi|dk|ca|au|nz|in|jp|br|mx|ch|at|be|pt|gr|tr|il|ae|za|edu|gov)$/i;
+  /\.(?:co\.uk|com\.ua|co\.nz|co\.za|com\.au|com\.br|co\.jp|myshopify\.com|tastewp\.com|wordpress\.com|wixsite\.com|webflow\.io|com|net|org|io|shop|store|site|online|dev|app|ai|me|us|uk|de|fr|es|it|pl|ua|by|kz|ro|cz|nl|se|no|fi|dk|ca|au|nz|in|jp|br|mx|ch|at|be|pt|gr|tr|il|ae|za|edu|gov|укр|бел|срб|қаз)$/i;
 
 const normalizeBrandPart = (value) => {
   const text = stripEdges(clean(value));
@@ -121,12 +122,13 @@ const brandFromHost = (url) => {
   } catch {
     host = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0];
   }
-  host = host.toLowerCase().replace(/^www\./, '');
-  if (!host || !/[a-z]/i.test(host)) return '';
+  // IDN hosts (магазин.укр → xn--80aairftm.xn--j1amh) back to readable Unicode
+  host = (domainToUnicode(host) || host).toLowerCase().replace(/^www\./, '');
+  if (!host || !/\p{L}/u.test(host)) return '';
   const base = host.replace(PUBLIC_SUFFIX_RE, '');
   const words = base
     .split(/[.\-_]+/)
-    .filter((word) => word && !/^s\d+$/.test(word) && !/^www$/.test(word) && !GENERIC_HOST_RE.test(word));
+    .filter((word) => word && !/^xn--/.test(word) && !/^s\d+$/.test(word) && !/^www$/.test(word) && !GENERIC_HOST_RE.test(word));
   return words.map(capitalize).join(' ');
 };
 

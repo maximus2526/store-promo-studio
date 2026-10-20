@@ -1,7 +1,7 @@
 // Import a folder of photos / clips / music into a media-mode project:
 // normalize everything to the target format with ffmpeg, write a manifest and
 // (optionally) a project JSON. The scenes only ever read the normalized files.
-import { mkdir, readdir, writeFile, copyFile, stat } from 'node:fs/promises';
+import { mkdir, readdir, writeFile, copyFile, stat, lstat, rm, rename, readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { probe } from '../render/ffmpeg.js';
@@ -13,19 +13,24 @@ const AUDIO_EXT = new Set(['.mp3', '.wav', '.m4a', '.aac', '.flac', '.ogg']);
 
 const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 
-async function listFiles(dir) {
+// Files and folders (recursively). lstat: a symlinked folder is skipped, so a
+// link loop can't recurse forever; a symlinked file is followed.
+async function listFiles(inputs) {
   const out = [];
-  async function walk(d) {
-    for (const name of await readdir(d)) {
-      if (name.startsWith('.')) continue;
-      const file = path.join(d, name);
-      const s = await stat(file);
-      if (s.isDirectory()) await walk(file);
-      else out.push(file);
+  async function add(file, top) {
+    const l = await lstat(file);
+    if (l.isSymbolicLink()) {
+      const t = await stat(file).catch(() => null);
+      if (t?.isFile()) out.push(file);
+      return;
     }
+    if (l.isDirectory()) {
+      for (const name of (await readdir(file)).sort(natural)) if (!name.startsWith('.')) await add(path.join(file, name), false);
+    } else if (l.isFile()) out.push(file);
+    else if (top) throw new Error(`Not a file or folder: ${file}`);
   }
-  await walk(dir);
-  return out.sort(natural);
+  for (const input of [].concat(inputs)) await add(input, true);
+  return out;
 }
 
 function runFfmpeg(args) {
@@ -77,43 +82,64 @@ async function processVideo(src, out, maxSeconds = 8) {
   return { file: path.basename(out), poster: path.basename(poster), duration, width: p.width, height: p.height };
 }
 
-export async function importMedia({ dir, workDir, name, format = 'reels', title, subtitle, cta, url, music, force = false, maxVideoSeconds = 8 }) {
-  const files = await listFiles(dir);
+export async function importMedia({ dir, inputs, workDir, name, format = 'reels', title, subtitle, cta, url, music, force = false, maxVideoSeconds = 8, log = console.log }) {
+  const sources = (inputs?.length ? inputs : [dir]).map((x) => path.resolve(x));
+  const files = await listFiles(sources);
   const { images, videos, audio } = classifyFiles(files);
-  if (!images.length && !videos.length) throw new Error(`No images or videos found in ${dir}`);
+  if (!images.length && !videos.length) throw new Error(`No images or videos found in ${sources.join(', ')}`);
   if (images.length + videos.length > 24) throw new Error('Too many files (max 24 images + videos)');
   const mediaDir = path.join(workDir, 'media');
-  await mkdir(mediaDir, { recursive: true });
+
+  // never silently mix two imports that happen to share a project name
+  const prev = await readFile(path.join(mediaDir, 'manifest.json'), 'utf8').then(JSON.parse, () => null);
+  if (prev?.sources && !force && JSON.stringify(prev.sources) !== JSON.stringify(sources)) {
+    throw new Error(`${path.relative(process.cwd(), workDir)} already holds media imported from ${prev.sources.join(', ')} — pass --name <other> or --force`);
+  }
+
+  // build into a staging folder and swap it in at the end: a failed import
+  // never leaves a manifest pointing at half-overwritten files
+  const staging = `${mediaDir}.tmp-${process.pid}`;
+  await rm(staging, { recursive: true, force: true });
+  await mkdir(staging, { recursive: true });
 
   const items = [];
-  let i = 0;
-  for (const file of files) {
-    const ext = path.extname(file).toLowerCase();
-    if (IMAGE_EXT.has(ext)) {
-      i++;
-      const out = path.join(mediaDir, `img-${String(i).padStart(2, '0')}${ext === '.png' ? '.png' : '.jpg'}`);
-      const meta = await processImage(file, out, ext);
-      items.push({ kind: 'image', ...meta, at: i, source: path.basename(file) });
-    } else if (VIDEO_EXT.has(ext)) {
-      i++;
-      const out = path.join(mediaDir, `clip-${String(i).padStart(2, '0')}.webm`);
-      const meta = await processVideo(file, out, maxVideoSeconds);
-      items.push({ kind: 'video', ...meta, at: i, source: path.basename(file) });
-    }
-  }
-
+  const skipped = [];
   let audioFile = null;
-  const musicSrc = music || audio[0] || null;
-  if (musicSrc) {
-    const ext = path.extname(musicSrc).toLowerCase() || '.mp3';
-    const out = path.join(mediaDir, `music${ext}`);
-    await copyFile(musicSrc, out);
-    audioFile = path.basename(out);
-  }
+  let manifest;
+  let i = 0;
+  try {
+    for (const file of files) {
+      const ext = path.extname(file).toLowerCase();
+      const kind = IMAGE_EXT.has(ext) ? 'image' : VIDEO_EXT.has(ext) ? 'video' : null;
+      if (!kind) continue;
+      const n = String(i + 1).padStart(2, '0');
+      try {
+        const meta =
+          kind === 'image'
+            ? await processImage(file, path.join(staging, `img-${n}${ext === '.png' ? '.png' : '.jpg'}`), ext)
+            : await processVideo(file, path.join(staging, `clip-${n}.webm`), maxVideoSeconds);
+        i++;
+        items.push({ kind, ...meta, at: i, source: path.basename(file) });
+      } catch (e) {
+        skipped.push(path.basename(file));
+        log(`  ! skipped ${path.basename(file)} (${e.message.split('\n')[0]})`);
+      }
+    }
+    if (!items.length) throw new Error('None of the files could be imported');
 
-  const manifest = {
-    createdAt: new Date().toISOString(),
-    title: title || path.basename(dir),
+    const musicSrc = music || audio[0] || null;
+    if (musicSrc) {
+      const ext = path.extname(musicSrc).toLowerCase() || '.mp3';
+      const out = path.join(staging, `music${ext}`);
+      await copyFile(musicSrc, out);
+      audioFile = path.basename(out);
+    }
+
+    manifest = {
+      createdAt: new Date().toISOString(),
+    sources,
+    skipped,
+    title: title || path.basename(sources[0]).replace(path.extname(sources[0]), ''),
     subtitle: subtitle || '',
     cta: cta || 'Shop now',
     url: url || null,
@@ -122,7 +148,13 @@ export async function importMedia({ dir, workDir, name, format = 'reels', title,
     videos: items.filter((x) => x.kind === 'video'),
     audio: audioFile,
   };
-  await writeFile(path.join(mediaDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
+    await writeFile(path.join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2));
+    await rm(mediaDir, { recursive: true, force: true });
+    await rename(staging, mediaDir);
+  } catch (e) {
+    await rm(staging, { recursive: true, force: true });
+    throw e;
+  }
 
   const projectFile = path.join(path.dirname(path.dirname(workDir)), 'projects', `${slug(name)}.json`);
   if (force || !(await stat(projectFile).then(() => true, () => false))) {
@@ -130,7 +162,7 @@ export async function importMedia({ dir, workDir, name, format = 'reels', title,
       name: slug(name),
       mode: 'media',
       format,
-      prompt: title || manifest.title || `Promo from ${path.basename(dir)}`,
+      prompt: title || manifest.title || `Promo from ${path.basename(sources[0])}`,
       media: {
         title: manifest.title,
         subtitle: manifest.subtitle,

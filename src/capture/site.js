@@ -70,6 +70,43 @@ async function openPage(page, url) {
   await settle(page, 1200);
 }
 
+// Analytics / ad pixels: blocked so a capture (which adds to cart) doesn't send
+// page views or add_to_cart conversions into the store owner's stats.
+const TRACKERS = /(^|\.)(google-analytics\.com|googletagmanager\.com|doubleclick\.net|googleadservices\.com|connect\.facebook\.net|hotjar\.com|clarity\.ms|analytics\.tiktok\.com|mc\.yandex\.ru|bat\.bing\.com|snap\.licdn\.com|static\.ads-twitter\.com)$/i;
+export const isTracker = (url) => {
+  try {
+    const u = new URL(url);
+    return TRACKERS.test(u.hostname) || (/(^|\.)facebook\.com$/i.test(u.hostname) && u.pathname.startsWith('/tr'));
+  } catch {
+    return false;
+  }
+};
+async function blockTrackers(ctx) {
+  await ctx.route('**/*', (route) => (isTracker(route.request().url()) ? route.abort() : route.continue()));
+}
+
+// Product gallery: one entry per image — drop thumbnails/zoom clones that only
+// differ by a size suffix, a .webp twin or a query string; skip SVG icons.
+export function dedupeGallery(urls, max = 6) {
+  const key = (u) =>
+    String(u)
+      .split(/[?#]/)[0]
+      .replace(/\.(jpe?g|png|gif)\.webp$/i, '.$1')
+      .replace(/-\d+x\d+(?=\.\w+$)/, '')
+      .replace(/-scaled(?=\.\w+$)/, '')
+      .toLowerCase();
+  const seen = new Set();
+  const out = [];
+  for (const u of urls) {
+    if (!u || /\.svg(\?|$)/i.test(u) || u.startsWith('data:')) continue;
+    const k = key(u);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(u);
+  }
+  return out.slice(0, max);
+}
+
 async function scrollThrough(page) {
   const h = await page.evaluate(() => document.documentElement.scrollHeight);
   for (let y = 0; y < h; y += 500) {
@@ -87,6 +124,7 @@ export async function captureSite({ url, outDir, target = 1, light = false, log 
   const layout = { url, width: W, viewport: { w: W, h: H } };
   try {
     const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+    await blockTrackers(ctx);
     const page = await ctx.newPage();
     page.setDefaultTimeout(15000);
     log(`  · loading ${url}`);
@@ -344,7 +382,7 @@ export async function captureSite({ url, outDir, target = 1, light = false, log 
 
     if (product) {
       try {
-        const purl = productUrl || (await page.evaluate(() => document.querySelector('.wd-product a[href*="/product/"], a.woocommerce-LoopProduct-link, .product-grid-item a[href*="/product/"]')?.href || null));
+        const purl = productUrl || (await page.evaluate(() => document.querySelector('.wd-product .product-image-link, .wd-product .wd-entities-title a, a.woocommerce-LoopProduct-link, .product-grid-item a[href*="/product/"], .wd-product a[href*="/product/"]')?.href || null));
         if (purl) await captureProduct(ctx, purl, outDir, layout, log);
         else log('  ! no product link found — product mode falls back to the first product card');
       } catch (e) {
@@ -360,6 +398,7 @@ export async function captureSite({ url, outDir, target = 1, light = false, log 
     try {
       log('  · mobile');
       const m = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+      await blockTrackers(m);
       const mp = await m.newPage();
       mp.setDefaultTimeout(15000);
       await openPage(mp, url);
@@ -395,9 +434,12 @@ async function captureProduct(ctx, url, outDir, layout, log) {
     const info = await page.evaluate((rs) => {
       const rect = new Function(`return ${rs}`)();
       const txt = (s) => [...document.querySelectorAll(s)].map((e) => (e.innerText || '').replace(/\s+/g, ' ').trim()).find(Boolean) || '';
-      const gallery = [...document.querySelectorAll('.woocommerce-product-gallery img, .wd-product-gallery img, .product-images img')]
-        .map((i) => i.getAttribute('data-large_image') || i.getAttribute('data-src') || i.currentSrc || i.src)
-        .filter(Boolean);
+      const slides = [...document.querySelectorAll('.woocommerce-product-gallery__image img, .wd-carousel-item img, .product-image-wrap img')];
+      const any = [...document.querySelectorAll('.woocommerce-product-gallery img, .wd-product-gallery img, .product-images img')];
+      const gallery = (slides.length ? slides : any)
+        .filter((i) => !i.classList.contains('zoomImg') && !i.closest('.flex-control-thumbs, .wd-gallery-thumb, .thumbnails'))
+        .map((i) => i.getAttribute('data-large_image') || i.closest('a[href]')?.getAttribute('href') || i.getAttribute('data-src') || i.currentSrc || i.src)
+        .filter((u) => u && /\.(jpe?g|png|webp|avif|gif)(\?|$)/i.test(u));
       const cleanPrice = (v) => v.split(/\s*(?:Діапазон цін|Price range)\s*:/i)[0].trim();
       return {
         url: location.href,
@@ -418,7 +460,7 @@ async function captureProduct(ctx, url, outDir, layout, log) {
           })
           .filter(Boolean)
           .slice(0, 8),
-        gallery: [...new Set(gallery)].slice(0, 6),
+        gallery,
         summary: rect(document.querySelector('.summary, .wd-single-product') || document.querySelector('.product_title')?.closest('div')),
         add: rect(document.querySelector('.single_add_to_cart_button')),
         height: Math.min(document.documentElement.scrollHeight, 12000),
@@ -431,6 +473,7 @@ async function captureProduct(ctx, url, outDir, layout, log) {
     await page.screenshot({ path: path.join(outDir, 'product-page.png'), fullPage: true, clip: { x: 0, y: 0, width: W, height } });
 
     const images = [];
+    info.gallery = dedupeGallery(info.gallery);
     for (let i = 0; i < info.gallery.length; i++) {
       try {
         const res = await page.request.get(info.gallery[i]);

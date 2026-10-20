@@ -37,5 +37,7 @@ export async function publishInstagram({ plan, creds }) {
     body: new URLSearchParams({ creation_id: creationId, access_token: creds.accessToken }),
   });
   if (!published.id) throw new Error('Instagram: publish finished without a media id');
-  return { id: published.id, url: `https://www.instagram.com/reel/${published.id}/` };
+  // the media id is not the shortcode used in instagram.com/reel/… links
+  const info = await request(`${GRAPH}/${published.id}?fields=permalink&access_token=${encodeURIComponent(creds.accessToken)}`).catch(() => ({}));
+  return { id: published.id, url: info.permalink || null };
 }

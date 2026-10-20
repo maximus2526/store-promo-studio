@@ -222,3 +222,44 @@ test('dry run does not claim Instagram would publish without a public video URL'
   assert.equal(r.instagram.ok, false);
   assert.equal(r.instagram.reason, 'no public video url');
 });
+
+// ── limits, credentials, resumable upload ────────────────────
+import { trim, limitBytes, buildPlatformPlan } from '../src/social/plan.js';
+import { loadCredentials } from '../src/social/index.js';
+import { resumableUpload } from '../src/social/youtube.js';
+
+test('trimming never splits an emoji and YouTube descriptions fit 5000 UTF-8 bytes', () => {
+  const t = trim('ab😀😀😀😀', 4);
+  assert.ok(!/[\uD800-\uDBFF]$/.test(t.replace('…', '')), 'dangling surrogate');
+  const uk = 'Тактичне спорядження '.repeat(400); // ~8000 chars, ~15000 bytes
+  assert.ok(Buffer.byteLength(limitBytes(uk, 5000)) <= 5000);
+  const yt = buildPlatformPlan({ platform: 'youtube', config: config({ social: { caption: uk }, lockup: { title: 'A <b>bold</b> title' } }), product: {}, file: null, probe: null });
+  assert.ok(Buffer.byteLength(yt.description) <= 5000);
+  assert.doesNotMatch(yt.title + yt.description, /[<>]/);
+});
+
+test('platform-specific Meta tokens win over the shared META_ACCESS_TOKEN', () => {
+  const keep = { ...process.env };
+  Object.assign(process.env, { META_ACCESS_TOKEN: 'user', FB_ACCESS_TOKEN: 'page', IG_ACCESS_TOKEN: '' });
+  try {
+    const c = loadCredentials('/nonexistent');
+    assert.equal(c.facebook.accessToken, 'page');
+    assert.equal(c.instagram.accessToken, 'user');
+  } finally {
+    process.env = keep;
+  }
+});
+
+test('YouTube upload resumes from the server-acknowledged byte after a dropped connection', async () => {
+  const { file } = await tempVideo(1000);
+  const calls = [];
+  const fetchImpl = async (url, opts) => {
+    calls.push(opts.headers['Content-Range'] || 'full');
+    if (calls.length === 1) throw new Error('socket hang up');
+    if (opts.headers['Content-Range'] === 'bytes */1000') return new Response(null, { status: 308, headers: { range: 'bytes=0-399' } });
+    return new Response(JSON.stringify({ id: 'vid1' }), { status: 200 });
+  };
+  const body = await resumableUpload('https://upload.test/s', file, { backoffMs: 1, fetchImpl });
+  assert.equal(body.id, 'vid1');
+  assert.deepEqual(calls, ['full', 'bytes */1000', 'bytes 400-999/1000']);
+});

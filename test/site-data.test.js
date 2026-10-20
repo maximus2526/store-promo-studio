@@ -105,3 +105,10 @@ test('brand plausibility and extra title separators', () => {
   );
   assert.equal(copy.brand.name, 'Leafline');
 });
+
+test('IDN hosts give a readable brand, never punycode', () => {
+  const brand = (url) => deriveProjectCopy({ language: 'uk', sites: [{ url }], product: {} }, [{ brandName: '', brand: '', title: '', description: '' }]).brand.name;
+  assert.equal(brand('https://квіти.укр/'), 'Квіти');
+  assert.equal(brand('https://xn--b1ame7a1g.xn--j1amh/'), 'Квіти');
+  assert.doesNotMatch(brand('https://магазин.укр/'), /xn--/i);
+});

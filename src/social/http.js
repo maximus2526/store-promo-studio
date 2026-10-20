@@ -6,13 +6,15 @@ const TOKEN_RE = /(access_token|accessToken|token|Authorization)=([^&\s"']+)/gi;
 export function redact(text) {
   return String(text ?? '')
     .replace(TOKEN_RE, '$1=***')
+    .replace(/("(?:access_token|refresh_token|client_secret)"\s*:\s*")[^"]+/gi, '$1***')
     .replace(/Bearer\s+[A-Za-z0-9._-]+/g, 'Bearer ***');
 }
 
+// API calls (not uploads) fail after 60 s instead of hanging on a stalled socket
 export async function request(url, options = {}) {
   let res;
   try {
-    res = await fetch(url, options);
+    res = await fetch(url, { signal: AbortSignal.timeout(options.timeoutMs ?? 60000), ...options });
   } catch (e) {
     throw new Error(redact(`${options.method || 'GET'} ${url.split('?')[0]} failed: ${e.message}`));
   }

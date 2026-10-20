@@ -24,7 +24,13 @@ export async function renderVideo({
   workers = Math.max(1, Math.min(Math.round(finite(workers, Math.min(6, os.cpus().length - 2))), total));
 
   const browser = await launch();
-  const stages = await Promise.all(Array.from({ length: workers }, () => openStage(browser, { width, height, project })));
+  let stages;
+  try {
+    stages = await Promise.all(Array.from({ length: workers }, () => openStage(browser, { width, height, project })));
+  } catch (e) {
+    await browser.close(); // a scene error while loading must not leave Chromium running
+    throw e;
+  }
 
   const sub = Math.max(1, Math.round(finite(blur, 1)));
   const subTime = (f, k) => (sub === 1 ? f / fps : (f + (k / (sub - 1) - 0.5) * shutter) / fps);
@@ -82,13 +88,16 @@ export async function renderVideo({
 export async function renderStills({ times, width, height, outDir, project }) {
   const { writeFile } = await import('node:fs/promises');
   const browser = await launch();
-  const stage = await openStage(browser, { width, height, project });
-  const files = [];
-  for (const t of times) {
-    const file = `${outDir}/still-${t.toFixed(2)}s.png`;
-    await writeFile(file, await stage.frame(t, 'png'));
-    files.push(file);
+  try {
+    const stage = await openStage(browser, { width, height, project });
+    const files = [];
+    for (const t of times) {
+      const file = `${outDir}/still-${t.toFixed(2)}s.png`;
+      await writeFile(file, await stage.frame(t, 'png'));
+      files.push(file);
+    }
+    return files;
+  } finally {
+    await browser.close();
   }
-  await browser.close();
-  return files;
 }

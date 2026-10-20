@@ -72,6 +72,14 @@ const { positionals, values: o } = parseArgs({
 });
 const cmd = positionals[0] || 'all';
 const rel = (p) => path.relative(ROOT, p);
+// numeric flags: a typo like --from abc must fail loudly, not silently become 0
+function num(name, fallback, { min = -Infinity, int = false } = {}) {
+  const raw = o[name];
+  if (raw == null || raw === '') return fallback;
+  const v = Number(raw);
+  if (!Number.isFinite(v) || v < min || (int && !Number.isInteger(v))) throw new Error(`--${name} must be ${int ? 'a whole number' : 'a number'}${min > -Infinity ? ` ≥ ${min}` : ''} (got "${raw}")`);
+  return v;
+}
 
 // ── project ────────────────────────────────────────────────────
 async function newProject() {
@@ -274,14 +282,14 @@ async function video() {
   await prepare();
   preflight({ ffmpeg: true, browser: true });
   stage('video');
-  const blur = o.blur != null ? +o.blur : P.config.render?.blur ?? 4;
+  const blur = num('blur', P.config.render?.blur ?? 4, { min: 1, int: true });
   const frameFormat = P.config.render?.frameFormat === 'png' ? 'png' : 'jpeg';
   console.log(`▶ Rendering ${WIDTH}x${HEIGHT} @ ${FPS}fps, ${timeline.DURATION}s, motion blur ×${blur}, ${frameFormat} frames (headless Chromium)…`);
   inVideo = true;
   const r = await renderVideo({
     out: VIDEO, fps: FPS, width: WIDTH, height: HEIGHT, project: P.config.name,
-    from: +(o.from ?? 0), to: +(o.to ?? timeline.DURATION), workers: o.workers && +o.workers,
-    crf: +(o.crf ?? P.config.render?.crf ?? 18), preset: o.preset, blur, frameFormat, jpegQuality: P.config.render?.jpegQuality ?? 95, onProgress: bar, monitor,
+    from: num('from', 0, { min: 0 }), to: num('to', timeline.DURATION, { min: 0 }), workers: num('workers', undefined, { min: 1, int: true }),
+    crf: num('crf', P.config.render?.crf ?? 18, { min: 0, int: true }), preset: o.preset, blur, frameFormat, jpegQuality: P.config.render?.jpegQuality ?? 95, onProgress: bar, monitor,
   });
   inVideo = false;
   if (r.stopped) {
@@ -301,7 +309,8 @@ async function mux() {
   const track = o.audio ? path.resolve(o.audio) : AUDIO;
   await stat(track);
   await stat(VIDEO);
-  const dur = +(o.to ?? timeline.DURATION) - +(o.from ?? 0);
+  const from = num('from', 0, { min: 0 });
+  const dur = num('to', timeline.DURATION, { min: 0 }) - from;
   // two-pass EBU R128 loudness normalisation → -14 LUFS, true peak -1 dBTP (streaming/social standard)
   const target = 'I=-14:TP=-1:LRA=11';
   stage('mux');
@@ -316,7 +325,8 @@ async function mux() {
   await mkdir(path.dirname(OUTFILE), { recursive: true });
   console.log(`▶ Muxing ${rel(track)} (${measured.input_i} → -14 LUFS) → ${rel(OUTFILE)}`);
   await run([
-    '-i', VIDEO, '-i', track, '-map', '0:v:0', '-map', '1:a:0',
+    // a partial render (--from) gets the matching slice of the soundtrack
+    '-i', VIDEO, ...(from > 0 ? ['-ss', String(from)] : []), '-i', track, '-map', '0:v:0', '-map', '1:a:0',
     '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-ar', '48000',
     '-af', `${ln},afade=t=out:st=${dur - 0.3}:d=0.3`, '-t', String(dur),
     '-movflags', '+faststart', OUTFILE,
@@ -362,13 +372,16 @@ async function preview() {
 
 async function importCommand() {
   preflight({ ffmpeg: true });
-  const dir = positionals[1];
-  if (!dir) throw new Error('Usage: node cli.js import <folder> [--name my-brand] [--format reels] [--title "…"] [--subtitle "…"] [--music track.mp3]');
-  const name = o.name || path.basename(path.resolve(dir));
+  const inputs = positionals.slice(1);
+  if (!inputs.length) throw new Error('Usage: node cli.js import <folder | files…> [--name my-brand] [--reels | --format landscape] [--title "…"] [--subtitle "…"] [--music track.mp3]');
+  const first = path.resolve(inputs[0]);
+  const name = o.name || (inputs.length === 1 ? path.basename(first).replace(path.extname(first), '') : path.basename(path.dirname(first)));
+  const format = o.reels ? 'reels' : o.format || 'reels';
+  resolveFormat(format); // fail now on a typo, not at render time
   const work = path.join(ROOT, 'work', slug(name));
   const r = await importMedia({
-    dir: path.resolve(dir), workDir: work, name,
-    format: o.format || 'reels', title: o.title, subtitle: o.subtitle, cta: o.cta, url: o.url,
+    inputs, workDir: work, name,
+    format, title: o.title, subtitle: o.subtitle, cta: o.cta, url: o.url,
     music: o.music ? path.resolve(o.music) : null, force: o.force,
   });
   console.log(`✓ media → ${rel(path.join(work, 'media'))} · ${r.images} image(s), ${r.videos} clip(s)${r.audio ? ` · ${r.audio}` : ''}`);

@@ -29,10 +29,15 @@ export function resolveFormat(value) {
     return { ...f };
   }
   if (typeof value === 'object' && value.width > 0 && value.height > 0) {
+    // scene layouts are tuned for the two preset canvases; other sizes would
+    // put pins and plates off-screen, so refuse them instead of rendering badly
     const width = Math.round(value.width);
     const height = Math.round(value.height);
-    const base = height > width ? FORMATS.reels : FORMATS.landscape;
-    return { ...base, name: value.name || base.name, width, height };
+    const preset = Object.values(FORMATS).find((f) => f.width === width && f.height === height);
+    if (!preset) {
+      throw new Error(`config: format ${width}×${height} is not supported — use ${Object.values(FORMATS).map((f) => `${f.name} (${f.width}×${f.height})`).join(' or ')} and scale the finished video if you need another size`);
+    }
+    return { ...preset, name: value.name || preset.name };
   }
   throw new Error('config: "format" must be "landscape", "reels" or { width, height }');
 }
@@ -99,6 +104,43 @@ function merge(base, over) {
 
 const PUBLIC_SUFFIX = /\.(co\.uk|com\.ua|co\.nz|co\.za|com\.au|com\.br|co\.jp|myshopify\.com|tastewp\.com|wordpress\.com|wixsite\.com|webflow\.io|com|net|org|io|shop|store|site|online|dev|app|ai|me|us|uk|de|fr|es|it|pl|ua|by|kz|ro|cz|nl|se|no|fi|dk|ca|au|nz|in|jp|br|mx|ch|at|be|pt|gr|tr|il|ae|za|edu|gov)$/i;
 
+// Ukrainian (+ Russian letters) → Latin, so Cyrillic names give distinct,
+// readable folder names instead of all collapsing to "promo".
+const TRANSLIT = { а: 'a', б: 'b', в: 'v', г: 'h', ґ: 'g', д: 'd', е: 'e', є: 'ie', ж: 'zh', з: 'z', и: 'y', і: 'i', ї: 'i', й: 'i', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ь: '', ю: 'iu', я: 'ia', ы: 'y', э: 'e', ё: 'io', ъ: '', "'": '', '’': '', ʼ: '' };
+export const translit = (s) => String(s).toLowerCase().replace(/[а-яіїєґёыэъ'’ʼ]/g, (c) => TRANSLIT[c] ?? '');
+
+// punycode label → Unicode (tiny RFC 3492 decoder; no node:url so this file also runs in the browser)
+function punyDecode(label) {
+  const base = 36, tMin = 1, tMax = 26, skew = 38, damp = 700;
+  let n = 128, i = 0, bias = 72;
+  const input = label.slice(4);
+  const d = input.lastIndexOf('-');
+  const out = d > 0 ? [...input.slice(0, d)] : [];
+  const digit = (c) => (c >= 48 && c < 58 ? c - 22 : c >= 65 && c < 91 ? c - 65 : c >= 97 && c < 123 ? c - 97 : base);
+  for (let p = d > 0 ? d + 1 : 0; p < input.length; ) {
+    const oldi = i;
+    for (let w = 1, k = base; ; k += base) {
+      const dg = digit(input.charCodeAt(p++));
+      i += dg * w;
+      const t = k <= bias ? tMin : k >= bias + tMax ? tMax : k - bias;
+      if (dg < t) break;
+      w *= base - t;
+    }
+    const len = out.length + 1;
+    let delta = i - oldi;
+    delta = oldi === 0 ? Math.floor(delta / damp) : delta >> 1;
+    delta += Math.floor(delta / len);
+    let k = 0;
+    for (; delta > ((base - tMin) * tMax) >> 1; k += base) delta = Math.floor(delta / (base - tMin));
+    bias = Math.floor(k + ((base - tMin + 1) * delta) / (delta + skew));
+    n += Math.floor(i / len);
+    i %= len;
+    out.splice(i++, 0, String.fromCodePoint(n));
+  }
+  return out.join('');
+}
+const unpuny = (host) => host.split('.').map((l) => (/^xn--/i.test(l) ? punyDecode(l.toLowerCase()) : l)).join('.');
+
 export function slug(input) {
   let host = String(input ?? '').trim();
   try {
@@ -107,10 +149,8 @@ export function slug(input) {
   } catch {
     host = host.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split('/')[0];
   }
-  host = host.replace(/^www\./i, '').replace(/(^|\.)s\d+-/i, '$1');
-  const words = host
-    .toLowerCase()
-    .replace(PUBLIC_SUFFIX, '')
+  host = unpuny(host).replace(/^www\./i, '').replace(/(^|\.)s\d+-/i, '$1');
+  const words = translit(host.toLowerCase().replace(PUBLIC_SUFFIX, '').replace(/\.(укр|бел|срб|қаз)$/i, ''))
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
   return words.slice(0, 60).replace(/-$/g, '') || 'promo';

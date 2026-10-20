@@ -43,3 +43,20 @@ test('configFromPrompt extracts and removes URLs', () => {
   assert.equal(p.prompt, 'Build me a store with the design of this site');
   assert.equal(p.name, 'a');
 });
+
+test('Cyrillic names and IDN hosts give distinct readable slugs, not "promo"', async () => {
+  const { slug } = await import('../src/config.js');
+  assert.equal(slug('Мій магазин'), 'mii-mahazyn');
+  assert.equal(slug('Квіти весна'), 'kvity-vesna');
+  assert.equal(slug('https://квіти.укр/'), 'kvity');
+  assert.equal(slug('https://xn--b1ame7a1g.xn--j1amh/'), 'kvity');
+  assert.notEqual(slug('Мій магазин'), slug('Квіти весна'));
+  assert.equal(slug('https://leafline.example.com/'), 'leafline');
+});
+
+test('only the preset canvases are accepted as custom sizes', async () => {
+  const { resolveFormat } = await import('../src/config.js');
+  assert.equal(resolveFormat({ width: 1080, height: 1920 }).name, 'reels');
+  assert.throws(() => resolveFormat({ width: 1280, height: 720 }), /not supported/);
+  assert.throws(() => resolveFormat('square'), /unknown format/);
+});

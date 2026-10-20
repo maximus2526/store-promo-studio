@@ -119,8 +119,9 @@ if (params.has('play') || params.has('t')) {
   window.__ready.then(() => {
     if (params.has('t')) return window.__seek(+params.get('t'));
     const t0 = performance.now();
-    const loop = () => {
-      window.__seek(((performance.now() - t0) / 1000) % timeline.DURATION);
+    // wait for each (possibly async, video-seeking) update before the next one
+    const loop = async () => {
+      await window.__seek(((performance.now() - t0) / 1000) % timeline.DURATION);
       requestAnimationFrame(loop);
     };
     loop();

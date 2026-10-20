@@ -42,7 +42,7 @@ export async function startMonitor({ port = 5179, title = 'Render', videoPath, o
     }
     if (u.pathname === '/frame') {
       if (!frame) return res.writeHead(204).end();
-      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+      res.writeHead(200, { 'content-type': frame[0] === 0xff && frame[1] === 0xd8 ? 'image/jpeg' : 'image/png', 'cache-control': 'no-store' });
       return res.end(frame);
     }
     if (u.pathname === '/video' && state.video && videoPath) {

@@ -49,11 +49,11 @@ export function loadCredentials(root = ROOT) {
     },
     facebook: {
       pageId: env.FB_PAGE_ID || file.facebook?.pageId || '',
-      accessToken: env.META_ACCESS_TOKEN || env.FB_ACCESS_TOKEN || file.facebook?.accessToken || '',
+      accessToken: env.FB_ACCESS_TOKEN || file.facebook?.accessToken || env.META_ACCESS_TOKEN || '', // Page token first
     },
     instagram: {
       userId: env.IG_USER_ID || file.instagram?.userId || '',
-      accessToken: env.META_ACCESS_TOKEN || env.IG_ACCESS_TOKEN || file.instagram?.accessToken || '',
+      accessToken: env.IG_ACCESS_TOKEN || file.instagram?.accessToken || env.META_ACCESS_TOKEN || '',
     },
     tiktok: {
       accessToken: env.TIKTOK_ACCESS_TOKEN || file.tiktok?.accessToken || '',
@@ -187,13 +187,14 @@ export async function publishKit({ config, outDir, platforms, videoUrl, dryRun =
 
     try {
       let r;
-      if (platform === 'youtube') r = await publishYouTube({ file: path.resolve(ROOT, p.file), plan: p, creds: creds.youtube });
+      if (platform === 'youtube') r = await publishYouTube({ file: path.resolve(ROOT, p.file), plan: p, creds: creds.youtube, thumbnail: p.thumbnail && path.resolve(ROOT, p.thumbnail) });
       else if (platform === 'facebook') r = await publishFacebook({ file: path.resolve(ROOT, p.file), plan: p, creds: creds.facebook });
       else if (platform === 'instagram') r = await publishInstagram({ plan: p, creds: creds.instagram });
       else if (platform === 'tiktok') r = await publishTikTok({ file: path.resolve(ROOT, p.file), plan: p, creds: creds.tiktok });
       results[platform] = { ok: true, at: new Date().toISOString(), ...r };
       did++;
       console.log(`  ✓ published${r.url ? `: ${r.url}` : ''}`);
+      (r.warnings || []).forEach((w) => console.log(`  ! ${w}`));
     } catch (e) {
       results[platform] = { ok: false, error: redact(e.message) };
       console.log(`  ✕ ${redact(e.message)}`);

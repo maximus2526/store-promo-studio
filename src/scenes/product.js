@@ -29,7 +29,7 @@ export function build(stage, site) {
     ...bullets.map((b) => ({ name: '', value: b })),
   ].slice(0, 4);
   const images = (info.images || []).map((n) => `${site.base}${n}`);
-  const heroImg = images[0] || (info.page ? `${site.base}product-page.png` : `${site.base}page.png`);
+  const heroImg = images[0] || (info.pageHeight ? `${site.base}product-page.png` : `${site.base}page.png`);
   const gallery = images.slice(0, 5);
   const catalogUrl = info.url || site.url;
   const brand = CONFIG.brand?.name || '';

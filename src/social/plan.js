@@ -36,7 +36,21 @@ export const PLATFORM_SPECS = {
 };
 
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
-const trim = (s, n) => (n > 0 && s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s);
+// limits are counted in code points (never split an emoji / surrogate pair)
+export const trim = (s, n) => {
+  const cps = [...String(s)];
+  return n > 0 && cps.length > n ? cps.slice(0, n - 1).join('').replace(/\s+\S*$/, '') + '…' : String(s);
+};
+// YouTube counts its 5000 description limit in UTF-8 bytes (Cyrillic = 2 bytes)
+export const limitBytes = (s, max) => {
+  let out = String(s);
+  if (Buffer.byteLength(out) <= max) return out;
+  const cps = [...out];
+  while (cps.length && Buffer.byteLength(cps.join('') + '…') > max) cps.pop();
+  return cps.join('').replace(/\s+\S*$/, '') + '…';
+};
+// YouTube rejects "<" and ">" in titles and descriptions
+const noAngles = (s) => String(s).replace(/</g, '‹').replace(/>/g, '›');
 const brandName = (config) => config.brand?.name || 'Store';
 
 export function defaultCaption(config, product = {}) {
@@ -94,8 +108,8 @@ export function buildPlatformPlan({ platform, config, product, file, probe, vide
   const caption = captionFor(platform, config, product);
   const out = { enabled: true, label: spec.label, file: file || null, caption, status, warnings };
   if (platform === 'youtube') {
-    out.title = titleFor('youtube', config, product);
-    out.description = caption;
+    out.title = trim(noAngles(titleFor('youtube', config, product)), 100);
+    out.description = limitBytes(noAngles(caption), 5000);
     out.tags = config.social?.platforms?.youtube?.tags || [brandName(config), 'store', 'shopping', 'ecommerce'];
     out.categoryId = String(config.social?.platforms?.youtube?.categoryId || '22');
     out.privacy = config.social?.platforms?.youtube?.privacy || 'public';

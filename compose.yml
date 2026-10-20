@@ -3,6 +3,9 @@ services:
     build: .
     image: store-promo-studio
     working_dir: /app
+    # run as your host user so files in work/, out/ and projects/ stay yours
+    # (export UID GID first on Linux; macOS Docker Desktop maps ownership itself)
+    user: "${UID:-1001}:${GID:-1001}"
     ipc: host
     shm_size: 1gb
     cpus: 4
@@ -12,10 +15,9 @@ services:
       HOME: /tmp
     volumes:
       - .:/app
-      - node_modules:/app/node_modules
+      # anonymous volume: dependencies always come fresh from the image
+      # (a named volume would keep stale node_modules after package changes)
+      - /app/node_modules
       - ./work:/app/work
       - ./out:/app/out
     command: ["npm", "test"]
-
-volumes:
-  node_modules:

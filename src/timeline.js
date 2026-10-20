@@ -278,7 +278,8 @@ function mediaTimeline(config, s1) {
   const segs = [];
   let t = 0.2;
   for (const item of items) {
-    const dur = item.kind === 'video' ? Math.max(1.6, Math.min(3.4, (item.duration || 2.4) * 0.92)) : 2.2;
+    // a clip's segment never outlasts the clip (it would freeze on its last frame)
+    const dur = item.kind === 'video' ? Math.max(0.8, Math.min(3.4, (item.duration || 2.4) * 0.92)) : 2.2;
     segs.push({ ...item, start: r2(t), end: r2(t + dur), dur });
     t += dur;
   }
