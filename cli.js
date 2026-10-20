@@ -75,6 +75,7 @@ const { positionals, values: o } = parseArgs({
     workflow: { type: 'string' },
     endpoint: { type: 'string' },
     seed: { type: 'string' },
+    fps: { type: 'string' },
     import: { type: 'boolean', default: false },
     list: { type: 'boolean', default: false },
     blur: { type: 'string' },
@@ -524,7 +525,7 @@ async function generate() {
   const aspect = o.aspect || (P.config.format?.height > P.config.format?.width ? '9:16' : '16:9');
   const fromFlags = o.prompt || o.provider;
   const jobs = fromFlags
-    ? [{ provider: o.provider, kind: o.kind || 'image', prompt: o.prompt, negative: o.negative, count: o.count, aspect, image: o.image && path.resolve(o.image), imageUrl: o['image-url'], duration: o.duration && num('duration', 5, { min: 1 }), model: o.model, workflow: o.workflow && path.resolve(o.workflow), endpoint: o.endpoint, seed: o.seed && num('seed', 0, { int: true }) }]
+    ? [{ provider: o.provider, kind: o.kind || 'image', prompt: o.prompt, negative: o.negative, count: o.count, aspect, image: o.image && path.resolve(o.image), imageUrl: o['image-url'], duration: o.duration && num('duration', 5, { min: 1 }), model: o.model, workflow: o.workflow && path.resolve(o.workflow), endpoint: o.endpoint, seed: o.seed && num('seed', 0, { int: true }), fps: o.fps && num('fps', 16, { min: 1, int: true }) }]
     : (P.config.generate || []).map((j) => ({ ...j, image: j.image && path.resolve(ROOT, j.image), workflow: j.workflow && path.resolve(ROOT, j.workflow) }));
   if (!jobs.length) throw new Error('Nothing to generate: pass --provider and --prompt, or add a "generate": [{ provider, kind, prompt }] list to the project');
   const made = [];

@@ -155,7 +155,7 @@ node cli.js generate my-store --provider runway --kind video --image work/my-sto
 node cli.js generate my-store --provider comfyui --workflow examples/comfyui/sdxl-txt2img.api.json --prompt "…" --import
 ```
 
-Options: `--kind image|video`, `--prompt`, `--negative`, `--count` (images ≤ 8, videos ≤ 2), `--aspect 16:9|9:16|1:1`, `--image file` (image→image / image→video), `--duration` (s), `--model`, `--workflow`, `--endpoint`, `--seed`, `--import`.
+Options: `--kind image|video`, `--prompt`, `--negative`, `--count` (images ≤ 8, videos ≤ 2), `--aspect 16:9|9:16|1:1`, `--image file` (image→image / image→video), `--duration` (s), `--fps` (local video workflows: 16 for Wan 14B, 24 for Wan 5B / LTX), `--model`, `--workflow`, `--endpoint`, `--seed`, `--import`.
 
 Keys come from environment variables or `providers.local.json` (git-ignored; template in `providers.local.example.json`). A project can also list jobs to run with a plain `node cli.js generate <project>`:
 
