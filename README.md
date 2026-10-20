@@ -102,7 +102,7 @@ Explicit values in `projects/<name>.json` always win, key by key. Set `brand` (f
 | Command | What it does |
 |---|---|
 | `node cli.js new "<prompt with URLs>" [--name x] [--reels] [--product]` | Creates `projects/<name>.json` |
-| `node cli.js import <folder> --name x [--reels] [--music file]` | Imports photos/clips into a media project |
+| `node cli.js import <folder or files…> --name x [--reels] [--music file]` | Imports photos/clips into a media project. Broken files are skipped with a warning; a second import from a different source into the same name needs `--force` |
 | `node cli.js all [project]` | Full pipeline: capture (if needed), audio, video, mux |
 | `node cli.js capture [project]` | Re-captures the sites into `work/<name>/site<i>/` |
 | `node cli.js video [project] [--from 3 --to 7] [--blur 1]` | Frames only. `--blur 1` is a quick draft |
@@ -129,7 +129,9 @@ TIKTOK_ACCESS_TOKEN=...
 - **YouTube** uploads landscape videos and vertical Shorts.
 - **Facebook** uploads to a Page.
 - **Instagram Reels** needs a public video URL (`--video-url` or `social.platforms.instagram.videoUrl`) because the Instagram API pulls the file.
-- **TikTok** uses the Content Posting API.
+- **TikTok** uses the Content Posting API. It checks which privacy levels the account allows (unaudited apps: private only — the default is `SELF_ONLY`), posts the full caption and waits until TikTok has finished processing.
+
+Re-running `publish --yes` skips platforms that already published successfully (see `publish-results.json`); add `--force` to post again.
 
 A horizontal file is rejected for Reels/TikTok with a clear `9:16` warning; render the matching cut first.
 
@@ -145,7 +147,7 @@ docker compose run --rm studio node cli.js capture my-store
 docker compose run --rm studio node cli.js all my-store --no-window
 ```
 
-`work/`, `out/`, `projects/` and the repo are mounted, so captures and videos persist. The image includes Playwright Chromium and FFmpeg; `PLAYWRIGHT_NO_SANDBOX=1` is set for containers.
+`work/`, `out/`, `projects/` and the repo are mounted, so captures and videos persist. The image includes Playwright Chromium and FFmpeg. It runs as a non-root user (`pwuser`; compose maps it to `$UID:$GID`, so files you create stay yours). `node_modules` always comes fresh from the image.
 
 ## How it works
 
@@ -160,4 +162,4 @@ docker compose run --rm studio node cli.js all my-store --no-window
 
 Output folders are git-ignored: `work/<name>/` holds the captures and intermediates, `out/<name>.mp4` is the final video. `social.local.json` and `.env*` are ignored too.
 
-**Note:** capturing the main store adds one product to the cart inside the headless browser session, so the side cart can be filmed. No order is created, and the session is discarded when the browser closes.
+**Note:** capturing the main store adds one product to the cart inside the headless browser session, so the side cart can be filmed. No order is created. WooCommerce may keep that guest cart on the server for a while (~48 h). Analytics and ad pixels (Google Analytics/Tag Manager, Meta pixel, Hotjar, Clarity, TikTok…) are blocked during capture, so the visit and the add-to-cart don't show up in the store's statistics.
