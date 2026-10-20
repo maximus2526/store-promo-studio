@@ -1,6 +1,7 @@
-// Procedural soundtrack (no samples): ambient intro + typing, "tra-ta-ta" drop
-// at 2.5s, 120 BPM groove, UI sounds locked to the same timeline as visuals.
-import { T, DURATION, BEAT, CONFIG, typeTimes, beats } from '../timeline.js';
+// Procedural soundtrack (no samples): ambient intro + typing, "tra-ta-ta" drop,
+// a groove shaped by the music preset (tempo, key, harmony, drums, bass) and
+// UI sounds locked to the same timeline as the visuals.
+import { T, DURATION, BEAT, CONFIG, PRESETS, typeTimes, beats } from '../timeline.js';
 
 const TAU = Math.PI * 2;
 
@@ -21,9 +22,16 @@ function svf(sr) {
   };
 }
 
-const note = (m) => 440 * Math.pow(2, (m - 69) / 12); // MIDI → Hz
+let KEY = 0; // semitones, from the music preset
+const note = (m) => 440 * Math.pow(2, (m + KEY - 69) / 12); // MIDI → Hz (transposed)
 
 export function synthesize({ sampleRate: SR = 48000 } = {}) {
+  const MU = PRESETS.music;
+  const H = MU.harmony;
+  KEY = MU.key || 0;
+  const FX = MU.fx ?? 1; // impacts, risers, crashes
+  const PAD = MU.pad ?? 1; // chord beds
+  const BELL = MU.bells === false ? 0.35 : 1;
   const N = Math.ceil(DURATION * SR);
   const L = new Float32Array(N);
   const R = new Float32Array(N);
@@ -137,45 +145,99 @@ export function synthesize({ sampleRate: SR = 48000 } = {}) {
   const uiClick = (t) => (Math.sin(TAU * 2600 * t) * 0.6 + noise() * 0.4) * Math.exp(-t * 260);
   const bell = (f) => (t) =>
     (Math.sin(TAU * f * t + 1.2 * Math.sin(TAU * f * 3.5 * t) * Math.exp(-t * 6)) * Math.exp(-t * 3.2));
+  const sub808 = (freq, len) => (t) => {
+    const env = Math.min(1, t / 0.005) * (t < len ? Math.exp(-t * 0.9) : Math.exp(-len * 0.9 - (t - len) * 30));
+    const f = freq * (1 + 0.6 * Math.exp(-t * 25));
+    return Math.tanh(2 * Math.sin(TAU * f * t)) * env;
+  };
+
+  // one beat of drums + bass, shaped by the music preset
+  function groove(b, i, { k = 1, root = H.roots[i % 4], kickOn = true } = {}) {
+    const B = BEAT;
+    const sw = (MU.swing || 0) * B * 0.5; // late off-beat 8ths
+    if (kickOn) {
+      if (MU.kick === 'four') add(b, 0.5, kick(1, 7), { gain: 0.95 * k });
+      else if (MU.kick === 'soft') add(b, 0.45, kick(0.55, 9), { gain: 0.72 * k });
+      else if (MU.kick === 'half') {
+        if (i % 4 === 0) add(b, 0.6, kick(1.15, 5), { gain: k });
+        if (i % 4 === 2) add(b + B * 0.5, 0.5, kick(1, 6), { gain: 0.75 * k });
+      }
+    }
+    if (MU.clap) {
+      if (MU.kick === 'half' ? i % 4 === 2 : i % 2 === 1) add(b, 0.3, clap, { gain: 0.42 * k, send: 0.35 });
+    } else if (MU.kick === 'soft' && i % 2 === 1) add(b, 0.22, snare(220, 2600), { gain: 0.22 * k, send: 0.4 });
+    switch (MU.hats) {
+      case 'house':
+        add(b + B / 2, 0.2, hat(i % 4 === 3), { gain: 0.2 * k, pan: 0.25 });
+        add(b + B / 4, 0.06, hat(), { gain: 0.07 * k, pan: -0.3 });
+        add(b + (3 * B) / 4, 0.06, hat(), { gain: 0.09 * k, pan: -0.3 });
+        break;
+      case 'sixteenth':
+        for (let q = 0; q < 4; q++) add(b + (q * B) / 4, 0.05, hat(q === 2), { gain: (q === 2 ? 0.16 : 0.09) * k, pan: q % 2 ? 0.3 : -0.2 });
+        break;
+      case 'swing':
+        add(b, 0.05, hat(), { gain: 0.07 * k, pan: -0.2 });
+        add(b + B / 2 + sw, 0.12, hat(), { gain: 0.12 * k, pan: 0.25 });
+        break;
+      case 'trap': {
+        const steps = i % 4 === 3 ? 6 : 2; // a hat roll at the end of every bar
+        for (let q = 0; q < steps; q++) add(b + (q * B) / steps, 0.04, hat(), { gain: (steps > 2 ? 0.08 : 0.12) * k, pan: 0.2 });
+        break;
+      }
+      default:
+        break;
+    }
+    const f = note(root - 12);
+    switch (MU.bass) {
+      case 'offbeat':
+        add(b + B / 2 + sw, 0.3, bass(f, 0.18), { gain: 0.5 * k });
+        break;
+      case 'rolling':
+        [1, 2, 3].forEach((q) => add(b + (q * B) / 4, 0.12, bass(f, 0.08), { gain: 0.38 * k }));
+        break;
+      case 'long':
+        if (i % 2 === 0) add(b, B * 2, bass(f, B * 1.8), { gain: 0.42 * k });
+        break;
+      case '808':
+        if (i % 4 === 0) add(b, B * 3.5, sub808(f, B * 3.2), { gain: 0.7 * k });
+        break;
+      default:
+        break;
+    }
+  }
 
   const S1 = T.s1;
   const S2 = T.s2;
   const S3 = T.s3;
   // showcase chord bed: F → G → Am → F … every two bars, resolving to Am under the end titles
-  const PROG = [[41, 45, 48, 52], [43, 47, 50, 55], [45, 48, 52, 57], [41, 45, 48, 52]];
+  const PROG = H.prog;
   const CHORDS = [];
   for (let t = S3.hit, i = 0; t < S3.lockup[0] - 0.5; t += 2, i++) CHORDS.push([t, PROG[i % PROG.length]]);
-  CHORDS.push([S3.lockup[0], [45, 48, 52, 57, 64]]);
+  CHORDS.push([S3.lockup[0], H.end]);
   const chordAt = (t) => [...CHORDS].reverse().find(([t0]) => t >= t0)?.[1] || CHORDS[0][1];
 
   if (CONFIG.mode === 'media') {
     const M = T.m;
-    const CH = [[45, 52, 57, 60], [43, 50, 55, 59], [41, 48, 53, 57], [43, 50, 55, 60]];
+    const CH = H.prog;
     for (let t0 = 0.2, i = 0; t0 < M.lockup[0]; t0 += 2, i++) {
       const len = Math.min(2.15, M.lockup[0] - t0);
-      add(t0, len, pad(CH[i % 4].map(note), len, 0.15, 0.25, 520, 1300), { gain: 0.22, send: 0.55 });
+      add(t0, len, pad(CH[i % 4].map(note), len, 0.15, 0.25, 520, 1300), { gain: (0.22) * PAD, send: 0.55 });
     }
-    add(0, 0.7, riser(0.7, 150, 1400), { gain: 0.35, send: 0.4 });
-    add(0.2, 1.1, impact, { gain: 0.7, send: 0.5 });
-    beats(0.2, M.lockup[0]).forEach((b, i) => {
-      add(b, 0.45, kick(1, 7), { gain: 0.85 });
-      if (i % 2 === 1) add(b, 0.28, clap, { gain: 0.3, send: 0.35 });
-      add(b + BEAT / 2, 0.18, hat(i % 4 === 3), { gain: 0.18, pan: 0.22 });
-      add(b + BEAT / 4, 0.05, hat(), { gain: 0.06, pan: -0.3 });
-      const root = [45, 45, 41, 43][i % 4];
-      add(b + BEAT / 2, 0.26, bass(note(root - 12), 0.16), { gain: 0.4 });
-    });
+    add(0, 0.7, riser(0.7, 150, 1400), { gain: 0.35 * FX, send: 0.4 });
+    add(0.2, 1.1, impact, { gain: 0.7 * FX, send: 0.5 });
+    beats(0.2, M.lockup[0]).forEach((b, i) => groove(b, i, { k: 0.85 }));
     M.items.forEach((it, i) => {
       add(it.start - 0.05, 0.28, whoosh(0.28), { gain: 0.22, pan: i % 2 ? 0.4 : -0.4 });
       if (it.kind === 'video') add(it.start, 0.35, whoosh(0.35, false), { gain: 0.12, pan: 0.2 });
     });
-    add(M.endCard[0] - 0.05, 1.2, impact, { gain: 0.65, send: 0.5 });
-    add(M.endCard[0], 0.5, crash, { gain: 0.16, send: 0.4 });
-    [81, 84, 88, 93].forEach((mm, i) => add(M.lockup[0] + 0.08 + i * 0.09, 0.7, bell(note(mm)), { gain: 0.08, send: 0.65 }));
+    add(M.endCard[0] - 0.05, 1.2, impact, { gain: 0.65 * FX, send: 0.5 });
+    add(M.endCard[0], 0.5, crash, { gain: 0.16 * FX, send: 0.4 });
+    [81, 84, 88, 93].forEach((mm, i) => add(M.lockup[0] + 0.08 + i * 0.09, 0.7, bell(note(mm)), { gain: 0.08 * BELL, send: 0.65 }));
   } else {
   // ── scene 1: ambience + typing ─────────────────────────────
-  add(0, S2.drop + 0.12, pad([note(45), note(48), note(52), note(57)], S2.drop + 0.12, 0.9, 0.12, 250, 1100), { gain: 0.3, send: 0.5 });
-  add(0, S2.drop, (t) => Math.sin(TAU * 55 * t) * Math.min(1, t / 1.0) * 0.5, { gain: 0.25 });
+  add(0, S2.drop + 0.12, pad(H.intro.map(note), S2.drop + 0.12, 0.9, 0.12, 250, 1100), { gain: 0.3 * PAD, send: 0.5 });
+  const drone = note(H.intro[0] - 12);
+  add(0, S2.drop, (t) => Math.sin(TAU * drone * t) * Math.min(1, t / 1.0) * 0.5, { gain: 0.25 });
   typeTimes().forEach((tt) => add(tt, 0.03, keyClick, { gain: 0.13 + 0.06 * rand(), pan: (rand() - 0.5) * 0.5 }));
   add(S1.enter, 0.4, kick(0.6, 12), { gain: 0.45 });
   add(S1.enter, 0.05, uiClick, { gain: 0.35, send: 0.3 });
@@ -183,13 +245,13 @@ export function synthesize({ sampleRate: SR = 48000 } = {}) {
   S1.checks.slice(0, CONFIG.terminal?.todos?.length ?? 4).forEach((t, i) => add(t, 0.05, uiClick, { gain: 0.16, pan: -0.2 + i * 0.12, send: 0.3 }));
   // product mode has its own drop (P.drop, same moment) — don't stack two
   const storeDrop = CONFIG.mode !== 'product';
-  if (storeDrop) add(S2.drop - 0.75, 0.75, riser(0.75, 160, 1500), { gain: 0.4, send: 0.4 });
+  if (storeDrop) add(S2.drop - 0.75, 0.75, riser(0.75, 160, 1500), { gain: 0.4 * FX, send: 0.4 });
 
   // ── scene 2: drop + groove (groove runs on through scene 3) ──
   if (storeDrop) {
-    add(S2.drop, 1.6, impact, { gain: 0.95, send: 0.5 });
-    add(S2.drop, 1.6, crash, { gain: 0.22, send: 0.4 });
-    add(S2.drop, 0.5, stab([note(45), note(52), note(57), note(60), note(64)], 0.18), { gain: 0.55, send: 0.45 });
+    add(S2.drop, 1.6, impact, { gain: 0.95 * FX, send: 0.5 });
+    add(S2.drop, 1.6, crash, { gain: 0.22 * FX, send: 0.4 });
+    add(S2.drop, 0.5, stab(H.stab.map(note), 0.18), { gain: 0.55, send: 0.45 });
   }
   S2.tra.forEach((t, i) => {
     add(t, 0.35, snare(180 + i * 25, 3200 + i * 500), { gain: [0.85, 0.75, 1.0][i], pan: [-0.25, 0.25, 0][i], send: 0.35 });
@@ -199,34 +261,28 @@ export function synthesize({ sampleRate: SR = 48000 } = {}) {
   beats(S2.drop, S3.lockup[0]).forEach((b, i) => {
     if (gap(b)) return;
     const inS2 = b < S2.end;
-    if (b > S2.drop + 0.01) add(b, 0.5, kick(1, 7), { gain: inS2 ? 0.95 : 0.8 });
-    if (i % 2 === 1) add(b, 0.3, clap, { gain: inS2 ? 0.42 : 0.34, send: 0.35 });
-    add(b + BEAT / 2, 0.2, hat(i % 4 === 3), { gain: 0.2, pan: 0.25 });
-    add(b + BEAT / 4, 0.06, hat(), { gain: 0.07, pan: -0.3 });
-    add(b + (3 * BEAT) / 4, 0.06, hat(), { gain: 0.09, pan: -0.3 });
-    const roots = inS2 ? [45, 45, 41, 43] : Array(4).fill(chordAt(b)[0]);
-    add(b + BEAT / 2, 0.3, bass(note(roots[i % 4] - 12), 0.18), { gain: inS2 ? 0.5 : 0.42 });
+    groove(b, i, { k: inS2 ? 1 : 0.85, root: inS2 ? H.roots[i % 4] : chordAt(b)[0], kickOn: b > S2.drop + 0.01 });
   });
   S2.headers.slice(1).forEach((t, i) => add(t - 0.1, 0.32, whoosh(0.32), { gain: 0.3, pan: i ? 0.5 : -0.5 }));
   [S2.hero, S2.heroImg, S2.strip, S2.cards[0]].forEach((t, i) => add(t - 0.06, 0.26, whoosh(0.26, false), { gain: 0.14, pan: [-0.5, 0.5, 0, 0][i] }));
   S2.badges.forEach((t, i) => add(t, 0.2, pop(620 + i * 110), { gain: 0.3, pan: [-0.6, 0.6, -0.6, 0.6][i], send: 0.35 }));
   add(S2.mega[0] - 0.05, 0.35, whoosh(0.35, false), { gain: 0.22, pan: 0.3 });
   add(S2.card[0] - 0.3, 0.45, whoosh(0.45), { gain: 0.42 });
-  add(S2.impact, 1.0, impact, { gain: 0.55, send: 0.5 });
-  add(S2.impact, 0.6, stab([note(41), note(48), note(53), note(57), note(64)], 0.22), { gain: 0.42, send: 0.5 });
+  add(S2.impact, 1.0, impact, { gain: 0.55 * FX, send: 0.5 });
+  add(S2.impact, 0.6, stab([...H.prog[0], H.prog[0][0] + 12].map(note), 0.22), { gain: 0.42 * FX, send: 0.5 });
   S2.roll.forEach((t, i) => add(t, 0.25, snare(200 + i * 18, 3500 + i * 300), { gain: 0.4 + i * 0.06, send: 0.3 }));
-  add(S3.hit - 0.8, 0.8, riser(0.8, 300, 2400), { gain: 0.45, send: 0.4 });
+  add(S3.hit - 0.8, 0.8, riser(0.8, 300, 2400), { gain: 0.45 * FX, send: 0.4 });
 
   // ── product mode: hero + real product page ─────────────────
   if (CONFIG.mode === 'product' && T.p) {
     const P = T.p;
-    add(P.drop, 1.5, impact, { gain: 0.9, send: 0.5 });
-    add(P.drop, 1.5, crash, { gain: 0.22, send: 0.45 });
-    add(P.drop - 0.7, 0.7, riser(0.7, 180, 1500), { gain: 0.35, send: 0.4 });
-    add(P.start, P.pageIn[0] - P.start, pad([note(45), note(52), note(57), note(60)], P.pageIn[0] - P.start, 0.2, 0.25, 520, 1300), { gain: 0.2, send: 0.55 });
+    add(P.drop, 1.5, impact, { gain: 0.9 * FX, send: 0.5 });
+    add(P.drop, 1.5, crash, { gain: 0.22 * FX, send: 0.45 });
+    add(P.drop - 0.7, 0.7, riser(0.7, 180, 1500), { gain: 0.35 * FX, send: 0.4 });
+    add(P.start, P.pageIn[0] - P.start, pad(H.intro.map(note), P.pageIn[0] - P.start, 0.2, 0.25, 520, 1300), { gain: 0.2 * PAD, send: 0.55 });
     add(P.image - 0.05, 0.45, whoosh(0.45, false), { gain: 0.28 });
     add(P.title, 0.18, pop(720), { gain: 0.2, send: 0.35 });
-    add(P.price, 0.7, bell(note(81)), { gain: 0.1, send: 0.6 });
+    add(P.price, 0.7, bell(note(81)), { gain: 0.1 * BELL, send: 0.6 });
     P.specs.forEach((t, i) => add(t, 0.16, pop(640 + i * 90), { gain: 0.15, pan: -0.4 + i * 0.25, send: 0.3 }));
     add(P.gallery, 0.3, whoosh(0.3), { gain: 0.16, pan: 0.2 });
     add(P.heroOut[0], 0.4, whoosh(0.4, false), { gain: 0.24 });
@@ -236,13 +292,13 @@ export function synthesize({ sampleRate: SR = 48000 } = {}) {
   }
 
   // ── scene 3: showcase ──────────────────────────────────────
-  add(S3.hit, 1.4, impact, { gain: 0.7, send: 0.6 });
-  add(S3.hit, 1.8, crash, { gain: 0.2, send: 0.5 });
+  add(S3.hit, 1.4, impact, { gain: 0.7 * FX, send: 0.6 });
+  add(S3.hit, 1.8, crash, { gain: 0.2 * FX, send: 0.5 });
   // chord bed for the showcase: F → G → Am → F, resolving to Am under the end titles
   CHORDS.forEach(([t0, notes], i) => {
     const t1 = i + 1 < CHORDS.length ? CHORDS[i + 1][0] + 0.05 : DURATION;
     const last = i === CHORDS.length - 1;
-    add(t0, t1 - t0, pad(notes.map(note), t1 - t0, 0.08, last ? 0.8 : 0.15, 600 + i * 120, 1500 + i * 200), { gain: last ? 0.28 : 0.24, send: 0.55 });
+    add(t0, t1 - t0, pad(notes.map(note), t1 - t0, 0.08, last ? 0.8 : 0.15, 600 + i * 120, 1500 + i * 200), { gain: (last ? 0.28 : 0.24) * PAD, send: 0.55 });
   });
   S3.pins.forEach((t, i) => add(t, 0.2, pop(880 + i * 120), { gain: 0.22, pan: [-0.6, -0.6, 0.6][i], send: 0.4 }));
   add(S3.scroll[0], 0.6, whoosh(0.6), { gain: 0.12 });
@@ -250,32 +306,32 @@ export function synthesize({ sampleRate: SR = 48000 } = {}) {
   // product mode schedules its own close click at the same time — click once
   const pClicks = CONFIG.mode === 'product' && T.p ? [T.p.closeClick] : [];
   [S3.quickClick, S3.addClick, S3.closeClick].filter((t) => !pClicks.includes(t)).forEach((t) => add(t, 0.06, uiClick, { gain: 0.42, send: 0.2 }));
-  [0, 1].forEach((i) => add(S3.addClick + 0.06 + i * 0.09, 0.8, bell(note(86 + i * 5)), { gain: 0.1, pan: 0.3, send: 0.6 }));
+  [0, 1].forEach((i) => add(S3.addClick + 0.06 + i * 0.09, 0.8, bell(note(86 + i * 5)), { gain: 0.1 * BELL, pan: 0.3, send: 0.6 }));
   add(S3.cart[0] - 0.05, 0.4, whoosh(0.4), { gain: 0.26, pan: 0.6 });
   add(S3.cartOut[0], 0.3, whoosh(0.3, false), { gain: 0.2, pan: 0.6 });
-  add(S3.quickClick + 0.05, 0.9, bell(note(79)), { gain: 0.09, send: 0.6 });
+  add(S3.quickClick + 0.05, 0.9, bell(note(79)), { gain: 0.09 * BELL, send: 0.6 });
   add(S3.modalOut[0], 0.3, whoosh(0.3, false), { gain: 0.2 });
   // Shop page + AJAX filter (short fill into the page change, crash on the downbeat)
   [0, 1, 2, 3].forEach((i) => add(S3.shopClick - 0.25 + i * 0.125, 0.22, snare(210 + i * 15, 3600), { gain: 0.32 + i * 0.06, send: 0.3 }));
-  add(S3.nav[0] + 0.2, 1.4, crash, { gain: 0.14, send: 0.5 });
+  add(S3.nav[0] + 0.2, 1.4, crash, { gain: 0.14 * FX, send: 0.5 });
   add(S3.shopClick, 0.06, uiClick, { gain: 0.42, send: 0.2 });
   add(S3.nav[0], 0.45, whoosh(0.45), { gain: 0.24 });
   add(S3.scroll3[0], 0.7, whoosh(0.7), { gain: 0.11 });
   add(S3.filterClick, 0.06, uiClick, { gain: 0.42, send: 0.2 });
   add(S3.filter[0], 0.32, whoosh(0.32, false), { gain: 0.16, pan: 0.2 });
-  add(S3.filter[1] - 0.05, 0.7, bell(note(83)), { gain: 0.09, pan: 0.2, send: 0.6 });
+  add(S3.filter[1] - 0.05, 0.7, bell(note(83)), { gain: 0.09 * BELL, pan: 0.2, send: 0.6 });
   // extra stores: new tab + page switch, crash on the downbeat
   S3.extra.forEach((e) => {
     add(e.tab[0], 0.06, uiClick, { gain: 0.3, pan: -0.3, send: 0.2 });
     add(e.switch[0] - 0.05, 0.45, whoosh(0.45), { gain: 0.3, pan: 0.3 });
-    add(e.switch[0] + 0.2, 1.4, crash, { gain: 0.15, send: 0.5 });
+    add(e.switch[0] + 0.2, 1.4, crash, { gain: 0.15 * FX, send: 0.5 });
     add(e.scroll[0], 0.8, whoosh(0.8), { gain: 0.11 });
   });
   add(S3.psi[0], 0.2, pop(760), { gain: 0.26, pan: -0.5, send: 0.4 });
-  [0, 1, 2, 3].forEach((i) => add(S3.psi[1] - 0.3 + i * 0.1, 0.5, bell(note(84 + [0, 4, 7, 12][i])), { gain: 0.07, pan: -0.5 + i * 0.1, send: 0.6 }));
+  [0, 1, 2, 3].forEach((i) => add(S3.psi[1] - 0.3 + i * 0.1, 0.5, bell(note(84 + [0, 4, 7, 12][i])), { gain: 0.07 * BELL, pan: -0.5 + i * 0.1, send: 0.6 }));
   add(S3.lockup[0], 0.7, kick(1.2, 5), { gain: 0.9 });
-  add(S3.lockup[0], 0.6, impact, { gain: 0.4, send: 0.6 });
-  [81, 84, 88, 93].forEach((m, i) => add(S3.lockup[0] + 0.06 + i * 0.08, 0.6, bell(note(m)), { gain: 0.09, send: 0.7 }));
+  add(S3.lockup[0], 0.6, impact, { gain: 0.4 * FX, send: 0.6 });
+  [81, 84, 88, 93].forEach((m, i) => add(S3.lockup[0] + 0.06 + i * 0.08, 0.6, bell(note(m)), { gain: 0.09 * BELL, send: 0.7 }));
   }
 
   // ── reverb (Freeverb-style combs + allpasses) ──────────────

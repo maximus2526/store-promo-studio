@@ -94,7 +94,7 @@ export function build(stage) {
       const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
       css(mark, {
         opacity: String(0.22 + 0.14 * pulse),
-        textShadow: `0 0 ${30 + 40 * pulse}px rgba(131,183,53,${0.35 + 0.3 * pulse})`,
+        textShadow: `0 0 ${30 + 40 * pulse}px rgba(var(--accent-rgb),${0.35 + 0.3 * pulse})`,
       });
       css(sky, { opacity: String(0.7 + 0.3 * pulse) });
 
@@ -112,7 +112,7 @@ export function build(stage) {
       const enterHit = t > s.enter ? Math.exp(-(t - s.enter) * 6) : 0;
       const g = 0.32 + 0.12 * pulse + 0.18 * typing + 0.4 * enterHit;
       css(term, {
-        boxShadow: `0 0 0 1px rgba(131,183,53,${0.35 + g * 0.5}), 0 0 ${40 + 60 * g}px rgba(131,183,53,${g * 0.55}), 0 50px 140px rgba(0,0,0,.75)`,
+        boxShadow: `0 0 0 1px rgba(var(--accent-rgb),${0.35 + g * 0.5}), 0 0 ${40 + 60 * g}px rgba(var(--accent-rgb),${g * 0.55}), 0 50px 140px rgba(0,0,0,.75)`,
       });
       css(welcome, { opacity: String(prog(t, 0.1, 0.3)) });
 

@@ -85,14 +85,14 @@ export async function renderVideo({
   return { frames: total, seconds: (Date.now() - started) / 1000 };
 }
 
-export async function renderStills({ times, width, height, outDir, project }) {
+export async function renderStills({ times, width, height, outDir, project, query = '', prefix = 'still' }) {
   const { writeFile } = await import('node:fs/promises');
   const browser = await launch();
   try {
-    const stage = await openStage(browser, { width, height, project });
+    const stage = await openStage(browser, { width, height, project, query });
     const files = [];
     for (const t of times) {
-      const file = `${outDir}/still-${t.toFixed(2)}s.png`;
+      const file = `${outDir}/${prefix}-${t.toFixed(2)}s.png`;
       await writeFile(file, await stage.frame(t, 'png'));
       files.push(file);
     }

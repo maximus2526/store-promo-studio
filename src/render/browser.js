@@ -16,7 +16,7 @@ export async function launch() {
   });
 }
 
-export async function openStage(browser, { width, height, scale = 1, project }) {
+export async function openStage(browser, { width, height, scale = 1, project, query = '' }) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale });
   await context.route(`${ORIGIN}/**`, async (route) => {
     const rel = decodeURIComponent(new URL(route.request().url()).pathname);
@@ -33,7 +33,7 @@ export async function openStage(browser, { width, height, scale = 1, project }) 
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  await page.goto(`${ORIGIN}/src/scenes/index.html?project=${encodeURIComponent(project)}`);
+  await page.goto(`${ORIGIN}/src/scenes/index.html?project=${encodeURIComponent(project)}${query ? `&${query}` : ''}`);
   await page.evaluate(() => window.__ready);
   if (errors.length) throw new Error(`Scene errors:\n${errors.join('\n')}`);
   const cdp = await context.newCDPSession(page);

@@ -83,7 +83,8 @@ Anything you leave out is filled in from defaults (`src/config.js`):
 | `media` | `{ assets: { items: [...] }, music }` written by `import` |
 | `social` | Captions, hashtags, links, per-platform overrides and `enabled` |
 | `audio.track` | Your own music file instead of the synthesized one |
-| `render` | `blur` (motion-blur sub-frames), `crf` (default 18), `jpegQuality` |
+| `preset`, `style`, `music`, `motion`, `quality` | The look — see [Presets and assets](#presets-and-assets) |
+| `render` | Overrides for the quality preset: `blur`, `crf`, `preset` (x264), `frameFormat`, `jpegQuality` |
 
 **The timeline adapts to the project.** A longer prompt types longer. If the capture can't find a step (for example, a site without Quick View, a side cart or a filter), that step is skipped instead of failing. Every extra site adds a tab segment. The end titles always land on the beat.
 
@@ -94,6 +95,37 @@ If a project does not set `brand`, `lockup`, `headline` or `social`, they are de
 The brand is read from the site itself — the page title, meta description, navigation and products. For example, the title `Інтернет магазин тактичного спорядження » Trailgear` gives the brand `Trailgear`.
 
 Explicit values in `projects/<name>.json` always win, key by key. Set `brand` (for example `{ "name": "Trailgear", "watermark": "TRAILGEAR", "tabSuffix": "Trailgear" }`), `lockup`, `headline` or `social` to keep a hand-written value; anything you leave out is still derived.
+
+## Presets and assets
+
+Every project picks a **look** from ready-made presets. List them with `node cli.js presets`.
+
+| Kind | Config key / flag | Presets |
+|---|---|---|
+| **Bundle** (style + music + motion for a niche) | `"preset"` / `--look` | `default`, `tech-launch`, `luxury`, `streetwear`, `food`, `eco`, `wellness`, `minimal`, `beauty`, `tactical`, `craft`, `creator`, `brand` |
+| **Style** (palette, fonts, background) | `"style"` / `--style` | `woodmart`, `midnight`, `luxe`, `neon`, `sunset`, `forest`, `ocean`, `mono`, `candy`, `tactical`, `terracotta`, `violet`, `auto` (colour from the site) |
+| **Music** (tempo, key, drums, bass) | `"music"` / `--genre` | `house` 120, `techno` 128, `chill` 92, `trap` 140, `corporate` 110, `uplifting` 124, `cinematic` 100 BPM |
+| **Motion** (how hard things hit) | `"motion"` / `--motion` | `energetic`, `smooth`, `minimal`, `cinematic` (letterbox, heavier grain) |
+| **Quality** (render) | `"quality"` / `--quality` | `draft` (fast, no blur), `standard`, `final` (default), `ultra` (8× blur, PNG frames) |
+
+An explicit value beats the bundle, and a partial object tweaks a preset:
+
+```json
+{ "preset": "luxury", "music": "chill", "style": { "preset": "luxe", "accent": "#e8c26a" } }
+```
+
+```bash
+node cli.js new "Build my store like https://shop.com/" --look streetwear
+node cli.js all my-store --style ocean --genre chill --quality draft   # try a look without editing the project
+node cli.js presets my-store --preview    # out/presets/<name>/styles.png — every style on your own store
+node cli.js presets my-store --listen     # out/presets/<name>/music-*.mp3 — every genre on your timeline
+```
+
+**Assets that ship with the tool:**
+- **Fonts:** Inter, Manrope, Montserrat, Playfair Display, Unbounded, Oswald, Rubik and JetBrains Mono, all with Cyrillic. They are bundled from npm (`@fontsource`), so Mac and Docker renders match.
+- **Icons:** 34 stroke icons (`src/presets/icons.js`) for feature badges. A plain label gets a fitting icon automatically: "Free shipping" → truck, "Безпечна оплата" → shield, "Повернення" → refresh. You can also choose one: `"features": [{ "label": "Hand-made", "icon": "sparkle" }]`.
+- **Backgrounds:** `dots`, `grid`, `aurora` (drifting colour blobs), `mesh`, `spotlight`, `lines` and `none`, all tinted with the style colours. Use `"style": { "background": "aurora" }`.
+- **Overlays:** film grain, vignette, flashes and cinematic letterbox bars, controlled by the motion preset.
 
 ## Commands
 

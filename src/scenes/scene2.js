@@ -1,14 +1,8 @@
 // Scene 2 (3.2–7.2s): beat drop, the captured site's design system
 // assembling in 3D from real crops (header, hero, products, mega menu).
-import { T, CONFIG, LAYOUT, beats } from '../timeline.js';
+import { T, CONFIG, LAYOUT, PRESETS, beats } from '../timeline.js';
 import { el, css, show, prog, ease, lerp, spring, decay, hits, rng, $, $$ } from './lib.js';
-
-const ICONS = {
-  bolt: '<svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="currentColor"/></svg>',
-  menu: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2" opacity=".5"/></svg>',
-  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
-  heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 20s-7-4.4-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.6-9 9-9 9z"/></svg>',
-};
+import { featureIcon } from '../presets/icons.js';
 
 // up to four feature badges around the assembly (labels come from the config)
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -23,8 +17,11 @@ export function build(stage, site) {
   const img = (name) => `url(${site.base}${name}.png)`;
   const label = site.label || 'Store';
   const brand = CONFIG.brand?.name || '';
-  const BADGES = (CONFIG.features || []).slice(0, 4).map((l, i) => ({ ...LAYOUT.badges[i], label: l }));
-  const words = CONFIG.marquee?.length ? CONFIG.marquee : (CONFIG.features || []).map((f) => f.toUpperCase());
+  // a feature is "Label" or { label, icon } — icons come from presets/icons.js
+  const featLabel = (f) => (typeof f === 'string' ? f : f?.label || '');
+  const BADGES = (CONFIG.features || []).slice(0, 4).map((f, i) => ({ ...LAYOUT.badges[i], label: featLabel(f), svg: featureIcon(f, i) }));
+  const words = CONFIG.marquee?.length ? CONFIG.marquee : (CONFIG.features || []).map((f) => featLabel(f).toUpperCase());
+  const MO = PRESETS.motion;
   const half = Math.ceil(words.length / 2);
   const mrow = (w) => `${w.join(' · ')} · `.repeat(Math.max(2, Math.ceil(12 / Math.max(1, w.length))));
   const head = CONFIG.headline || {};
@@ -56,15 +53,15 @@ export function build(stage, site) {
   const pwrap = el('div', 's2-particles', null, shaker);
   const parts = [];
   [
-    [T.s2.drop, 90, 7],
-    [T.s2.impact, 60, 99],
+    [T.s2.drop, Math.round(90 * MO.particles), 7],
+    [T.s2.impact, Math.round(60 * MO.particles), 99],
   ].forEach(([at, count, seed]) => {
     const r = rng(seed);
     for (let i = 0; i < count; i++) {
       const a = r() * Math.PI * 2;
       const sp = 400 + r() * 1300;
       const size = 3 + r() * 9;
-      const col = ['#83b735', '#ffffff', '#c9a96e', '#83b735'][Math.floor(r() * 4)];
+      const col = ['var(--accent)', '#ffffff', 'var(--accent2)', 'var(--accent)'][Math.floor(r() * 4)];
       const n = el('i', null, null, pwrap);
       css(n, { width: `${size}px`, height: `${size * (r() < 0.3 ? 4 : 1)}px`, background: col });
       parts.push({ n, at, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.75, rot: r() * 540 - 270, life: 0.9 + r() * 0.8 });
@@ -124,7 +121,7 @@ export function build(stage, site) {
 
   const dim = el('div', 's2-dim', null, shaker);
   const badges = BADGES.map((b) =>
-    el('div', 'badge', `<span class="bi">${ICONS[b.icon]}</span><span><small>${esc(brand.toUpperCase())} FEATURE</small>${esc(b.label)}</span>`, shaker),
+    el('div', 'badge', `<span class="bi">${b.svg}</span><span><small>${esc(brand.toUpperCase())} FEATURE</small>${esc(b.label)}</span>`, shaker),
   );
   badges.forEach((b, i) => css(b, { left: `${BADGES[i].x}px`, top: `${BADGES[i].y}px` }));
 
@@ -167,7 +164,8 @@ export function build(stage, site) {
 
       // gentle camera shake on hits
       const sh = s.tra.concat([s.impact]).reduce((acc, h) => acc + (t > h ? Math.exp(-(t - h) * 12) * Math.sin((t - h) * 70) : 0), 0);
-      css(shaker, { transform: `translate(${sh * 5}px,${sh * -3.5}px) rotate(${sh * 0.12}deg)` });
+      const shk = sh * MO.shake;
+      css(shaker, { transform: `translate(${shk * 5}px,${shk * -3.5}px) rotate(${shk * 0.12}deg)` });
 
       parts.forEach((p) => {
         const dt = t - p.at;
@@ -231,7 +229,7 @@ export function build(stage, site) {
         const at = s.badges[i];
         const sp = spring(t - at, 7, 12);
         const leave = ease.inOutCubic(prog(t, s.card[1] - 0.25, s.card[1] + 0.05));
-        const fl = Math.sin(t * 2 + i * 1.7) * 5;
+        const fl = Math.sin(t * 2 + i * 1.7) * 5 * MO.float;
         css(b, {
           opacity: String(prog(t, at, at + 0.1) * (1 - leave)),
           transform: `translateY(${fl - leave * 30}px) scale(${Math.max(0, sp)}) rotate(${(1 - Math.min(1, sp)) * -8}deg)`,

@@ -31,6 +31,7 @@ import { run } from './src/render/ffmpeg.js';
 import { ROOT } from './src/render/browser.js';
 import { captureSite } from './src/capture/site.js';
 import { startMonitor, listenWithFallback } from './src/render/monitor.js';
+import { resolvePresets, catalog, STYLES } from './src/presets/index.js';
 import { preflight } from './src/render/preflight.js';
 import { buildSocialKit, publishKit } from './src/social/index.js';
 import { importMedia } from './src/media/import.js';
@@ -48,7 +49,15 @@ const { positionals, values: o } = parseArgs({
     from: { type: 'string' },
     to: { type: 'string' },
     crf: { type: 'string' },
-    preset: { type: 'string', default: 'medium' },
+    preset: { type: 'string' }, // x264 speed preset (default: from the quality preset)
+    // looks — see `node cli.js presets`
+    look: { type: 'string' },
+    style: { type: 'string' },
+    genre: { type: 'string' },
+    motion: { type: 'string' },
+    quality: { type: 'string' },
+    preview: { type: 'boolean', default: false },
+    listen: { type: 'boolean', default: false },
     blur: { type: 'string' },
     format: { type: 'string' },
     t: { type: 'string', default: '1,3.5,5,7.5,9.5,11,13,15' },
@@ -82,11 +91,20 @@ function num(name, fallback, { min = -Infinity, int = false } = {}) {
 }
 
 // ── project ────────────────────────────────────────────────────
+// --look / --style / --genre / --motion / --quality → project config keys
+const LOOK_FLAGS = { look: 'preset', style: 'style', genre: 'music', motion: 'motion', quality: 'quality' };
+function applyLookFlags(config) {
+  for (const [flag, key] of Object.entries(LOOK_FLAGS)) if (o[flag]) config[key] = o[flag];
+  resolvePresets(config); // unknown names fail here, with the list of valid ones
+  return config;
+}
+
 async function newProject() {
   const text = positionals.slice(1).join(' ');
   if (!text) throw new Error('Usage: node cli.js new "your prompt with https://store-urls"');
   const raw = configFromPrompt(text, { name: o.name });
   if (o.reels) raw.format = 'reels';
+  applyLookFlags(raw);
   if (o.product) {
     raw.mode = 'product';
     raw.product = o['product-url'] ? { url: o['product-url'] } : {};
@@ -116,7 +134,7 @@ async function loadProject() {
   return { file, raw, config, work };
 }
 
-const P = ['new', 'import'].includes(cmd) ? null : await loadProject();
+const P = ['new', 'import'].includes(cmd) || (cmd === 'presets' && !o.preview && !o.listen) ? null : await loadProject();
 const FORMAT = P?.config.format?.name || 'landscape';
 const PROJECT_FORMAT = P ? resolveConfig(JSON.parse(await readFile(P.file, 'utf8'))).format.name : 'landscape';
 const WORK = P?.work;
@@ -181,6 +199,7 @@ function applyDerivedCopy(P, sites) {
 
 // writes the resolved config for the browser and builds the timeline in Node
 async function prepare() {
+  applyLookFlags(P.config);
   if (P.config.mode === 'media') {
     const manifest = JSON.parse(await readFile(path.join(WORK, 'media', 'manifest.json'), 'utf8'));
     P.config.media.assets = manifest;
@@ -282,14 +301,17 @@ async function video() {
   await prepare();
   preflight({ ffmpeg: true, browser: true });
   stage('video');
-  const blur = num('blur', P.config.render?.blur ?? 4, { min: 1, int: true });
-  const frameFormat = P.config.render?.frameFormat === 'png' ? 'png' : 'jpeg';
-  console.log(`▶ Rendering ${WIDTH}x${HEIGHT} @ ${FPS}fps, ${timeline.DURATION}s, motion blur ×${blur}, ${frameFormat} frames (headless Chromium)…`);
+  // quality preset < explicit "render" in the project < CLI flags
+  const Q = { ...timeline.PRESETS.quality, ...(P.config.render || {}) };
+  const blur = num('blur', Q.blur, { min: 1, int: true });
+  const frameFormat = Q.frameFormat === 'png' ? 'png' : 'jpeg';
+  const look = timeline.PRESETS;
+  console.log(`▶ Rendering ${WIDTH}x${HEIGHT} @ ${FPS}fps, ${timeline.DURATION}s · ${look.quality.name} (blur ×${blur}, ${frameFormat}) · style ${look.style.name} · music ${look.music.name} ${look.music.bpm} BPM · motion ${look.motion.name}`);
   inVideo = true;
   const r = await renderVideo({
     out: VIDEO, fps: FPS, width: WIDTH, height: HEIGHT, project: P.config.name,
     from: num('from', 0, { min: 0 }), to: num('to', timeline.DURATION, { min: 0 }), workers: num('workers', undefined, { min: 1, int: true }),
-    crf: num('crf', P.config.render?.crf ?? 18, { min: 0, int: true }), preset: o.preset, blur, frameFormat, jpegQuality: P.config.render?.jpegQuality ?? 95, onProgress: bar, monitor,
+    crf: num('crf', Q.crf, { min: 0, int: true }), preset: o.preset || Q.preset, blur, frameFormat, jpegQuality: Q.jpegQuality ?? 95, onProgress: bar, monitor,
   });
   inVideo = false;
   if (r.stopped) {
@@ -408,7 +430,61 @@ async function publish() {
 }
 
 // ── run ────────────────────────────────────────────────────────
+// `presets`: the catalog; --preview renders one still per style into a contact
+// sheet; --listen writes a short sample of every music preset for this project.
+async function presets() {
+  if (!o.preview && !o.listen) {
+    for (const sec of catalog()) {
+      console.log(`\n${sec.title}`);
+      for (const it of sec.items) console.log(`  ${it.name.padEnd(13)} ${it.desc}`);
+    }
+    console.log('\nUse in a project ("preset", "style", "music", "motion", "quality") or as flags:');
+    console.log('  node cli.js new "…https://store" --look luxury   ·   node cli.js all my-store --style neon --genre trap --quality draft');
+    console.log('  node cli.js presets my-store --preview   (style contact sheet)   ·   --listen   (music samples)');
+    return;
+  }
+  await prepare();
+  const dir = path.join(ROOT, 'out', 'presets', P.config.name);
+  await mkdir(dir, { recursive: true });
+  if (o.listen) {
+    preflight({ ffmpeg: true });
+    const { MUSIC } = await import('./src/presets/index.js');
+    const sites = await readLayouts();
+    for (const genre of Object.keys(MUSIC)) {
+      configure({ ...P.config, music: genre }, sites || []);
+      const wav = path.join(dir, `music-${genre}.wav`);
+      await writeFile(wav, toWav(synthesize()));
+      const mp3 = wav.replace(/\.wav$/, '.mp3');
+      await run(['-i', wav, '-af', 'loudnorm=I=-14:TP=-1', '-b:a', '192k', mp3]).done;
+      await (await import('node:fs/promises')).rm(wav);
+      console.log(`✓ ${rel(mp3)} · ${MUSIC[genre].bpm} BPM · ${MUSIC[genre].desc}`);
+    }
+    configure(P.config, sites || []);
+  }
+  if (o.preview) {
+    preflight({ ffmpeg: true, browser: true });
+    const T0 = timeline.T;
+    // default: the "#1 Best Selling" card and the store in the browser (or the media/product equivalents)
+    const times = o.t !== '1,3.5,5,7.5,9.5,11,13,15' ? o.t.split(',').map(Number) : T0.m ? [T0.m.items[0]?.start + 0.6 || 1, T0.m.endCard[0] + 0.8] : [T0.s2.card[0] + 0.5, T0.s3.hit + 1.6];
+    const names = Object.keys(STYLES);
+    const shots = [];
+    for (const style of names) {
+      const files = await renderStills({ times, width: WIDTH, height: HEIGHT, outDir: dir, project: P.config.name, query: `style=${style}`, prefix: `style-${style}` });
+      shots.push(...files);
+      console.log(`  ✓ ${style}`);
+    }
+    const sheet = path.join(dir, 'styles.png');
+    const cols = times.length;
+    const w = WIDTH > HEIGHT ? 640 : 270;
+    const list = path.join(dir, 'styles.txt');
+    await writeFile(list, shots.map((f) => `file '${f}'`).join('\n'));
+    await run(['-f', 'concat', '-safe', '0', '-i', list, '-vf', `scale=${w}:-1,tile=${cols}x${names.length}:padding=6:color=black`, '-frames:v', '1', sheet]).done;
+    console.log(`✓ ${rel(sheet)} — rows: ${names.join(', ')}`);
+  }
+}
+
 const steps = {
+  presets,
   new: newProject,
   import: importCommand,
   capture, video, audio, mux, stills, preview, social, publish,

@@ -50,5 +50,6 @@
       "tiktok": { "enabled": true }
     }
   },
-  "render": { "blur": 4, "crf": 18 }
+  "preset": "default",
+  "quality": "final"
 }

@@ -1,3 +1,5 @@
+import { resolvePresets } from './presets/index.js';
+
 // Project configs: defaults + derivation, so a project can be as small as
 // { "prompt": "…", "sites": [{ "url": "https://…" }] }.
 
@@ -90,7 +92,7 @@ export const DEFAULTS = {
   product: {},
   media: { title: null, subtitle: null, cta: 'Shop now', url: null, audio: null, images: [], videos: [] },
   audio: { track: null },
-  render: { blur: 4, crf: 18, frameFormat: 'jpeg', jpegQuality: 95 },
+  render: {}, // filled from the quality preset (presets/index.js); explicit values win
   social: SOCIAL_DEFAULTS,
 };
 
@@ -166,6 +168,7 @@ export function resolveConfig(raw) {
   cfg.name = slug(raw.name || raw.media?.title || raw.sites?.[0]?.url);
   cfg.mode = mode;
   cfg.format = resolveFormat(raw.format);
+  resolvePresets(raw); // validate preset / style / music / motion / quality names early
   cfg.social = merge(SOCIAL_DEFAULTS, raw.social || {});
   cfg.social.enabled = cfg.social.enabled !== false;
   if (mode === 'media') {

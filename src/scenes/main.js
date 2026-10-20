@@ -2,7 +2,9 @@
 // layers and exposes window.__seek(t) for the headless renderer.
 //   ?project=<name>  which work/<name>/ to load (required)
 //   ?play            loop in real time      ?t=3.2  freeze on a frame
+//   ?preset= ?style= ?music= ?motion=   try another look without editing the project
 import { WIDTH, HEIGHT, configure } from '../timeline.js';
+import { styleVars, fontsFor } from '../presets/index.js';
 import * as timeline from '../timeline.js';
 import * as scene1 from './scene1.js';
 import * as scene2 from './scene2.js';
@@ -41,6 +43,38 @@ function setupStage() {
   document.body.style.height = `${HEIGHT}px`;
   stage.classList.toggle('compact', timeline.LAYOUT.compact);
   stage.classList.toggle('tall', HEIGHT > WIDTH);
+  // style preset → CSS custom properties + background treatment
+  const st = timeline.PRESETS.style;
+  for (const [k, v] of Object.entries(styleVars(st))) stage.style.setProperty(k, v);
+  stage.classList.add(`bg-${st.background || 'dots'}`);
+}
+
+// Bundled webfonts (node_modules/@fontsource): load every weight in Latin and
+// Cyrillic before the first frame, so no frame is drawn with a fallback font.
+async function loadFonts() {
+  const fonts = fontsFor(timeline.PRESETS.style);
+  await Promise.all(
+    fonts.flatMap((f) =>
+      f.weights.map(
+        (w) =>
+          new Promise((resolve, reject) => {
+            const link = document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = `/node_modules/@fontsource/${f.pkg}/${w}.css`;
+            link.onload = resolve;
+            link.onerror = () => reject(new Error(`font stylesheet missing: ${link.href} — run npm install`));
+            document.head.appendChild(link);
+          }),
+      ),
+    ),
+  );
+  await Promise.all(fonts.flatMap((f) => f.weights.map((w) => document.fonts.load(`${w} 40px "${f.family}"`, 'AaЯяЇїҐґ0'))));
+}
+
+// look overrides from the URL (used by `node cli.js presets --preview`)
+function applyOverrides(config) {
+  for (const k of ['preset', 'style', 'music', 'motion']) if (params.get(k)) config[k] = params.get(k);
+  return config;
 }
 
 // Decode every image and load every clip before the first frame; a clip that
@@ -68,8 +102,8 @@ async function decodeAll(files) {
 
 async function loadProject() {
   const json = (u) => fetch(u).then((r) => (r.ok ? r.json() : null), () => null);
-  const config = await json(`${WORK}/config.json`);
-  if (!config) throw new Error(`No ${WORK}/config.json — run "node cli.js ${project}" first`);
+  const config = applyOverrides(await json(`${WORK}/config.json`) || {});
+  if (!config.name) throw new Error(`No ${WORK}/config.json — run "node cli.js ${project}" first`);
 
   if (config.mode === 'media') {
     const manifest = await json(`${WORK}/media/manifest.json`);
@@ -77,6 +111,7 @@ async function loadProject() {
     config.media.assets = manifest;
     configure(config, []);
     setupStage();
+    await loadFonts();
     await decodeAll(manifest.items.filter((it) => it?.file).map((it) => `${WORK}/media/${it.file}`));
     return { media: manifest, base: `${WORK}/media/` };
   }
@@ -90,6 +125,7 @@ async function loadProject() {
   if (!sites.length) throw new Error('No captured sites');
   configure(config, sites);
   setupStage();
+  await loadFonts();
 
   // decode every capture up front so no frame is grabbed before an image paints
   const files = [...mainAssets(sites[0]).map((n) => `${sites[0].base}${n}.png`), ...sites.slice(1).map((s) => `${s.base}page.png`)];

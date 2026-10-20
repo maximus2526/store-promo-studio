@@ -4,6 +4,7 @@
 // lands on the same frame. Exports are live bindings: read them after configure().
 
 import { resolveFormat } from './config.js';
+import { resolvePresets } from './presets/index.js';
 
 export let FPS = 60;
 export let WIDTH = 1920;
@@ -15,8 +16,12 @@ export let COMMAND = '';
 export let DURATION = 0;
 export let T = null;
 
-export const BPM = 120;
-export const BEAT = 60 / BPM;
+// tempo comes from the music preset; the beat grid (groove, end titles on the
+// beat, media cuts) follows it
+export let BPM = 120;
+export let BEAT = 60 / BPM;
+// resolved style / music / motion / quality presets for this project
+export let PRESETS = resolvePresets({});
 export const OFF = 1e6; // time for segments a project doesn't have (never reached)
 
 const r2 = (x) => Math.round(x * 1000) / 1000;
@@ -113,6 +118,9 @@ export function configure(config, sites = []) {
   FPS = FORMAT.fps || 60;
   LAYOUT = buildLayout(FORMAT);
   LAYOUT.handoff = handoffPose(LAYOUT, sites[0]?.width || 1480);
+  PRESETS = resolvePresets(config, sites[0]);
+  BPM = PRESETS.music.bpm;
+  BEAT = 60 / BPM;
 
   // typing speed stays constant (~60 chars/s); a longer prompt shifts everything after it
   const typeDur = Math.min(2.2, Math.max(0.7, COMMAND.length / 60));
