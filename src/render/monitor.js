@@ -5,7 +5,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { createReadStream, statSync } from 'node:fs';
 
-export function startMonitor({ port = 5179, title = 'Render', videoPath, openBrowser = true } = {}) {
+export async function startMonitor({ port = 5179, title = 'Render', videoPath, openBrowser = true } = {}) {
   const state = { stage: 'start', done: 0, total: 0, elapsed: 0, logs: [], finished: false, stopped: false, error: null, video: false };
   let frame = null;
   let frameId = 0;
@@ -73,12 +73,15 @@ export function startMonitor({ port = 5179, title = 'Render', videoPath, openBro
     res.writeHead(404).end();
   });
 
-  const url = `http://localhost:${port}/`;
-  server.listen(port, () => {
-    if (!openBrowser) return;
+  const url = await listenWithFallback(server, port);
+  if (openBrowser) {
     const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
-    spawn(opener, [url], { stdio: 'ignore', detached: true }).unref();
-  });
+    try {
+      const child = spawn(opener, [url], { stdio: 'ignore', detached: true });
+      child.on('error', () => {}); // headless containers have no opener
+      child.unref();
+    } catch {}
+  }
 
   return {
     url,
@@ -118,6 +121,27 @@ export function startMonitor({ port = 5179, title = 'Render', videoPath, openBro
       server.close();
     },
   };
+}
+
+// Binds to `port` or the next free one (a second render, a leftover tab).
+export function listenWithFallback(server, port, tries = 20) {
+  return new Promise((resolve, reject) => {
+    const attempt = (p, left) => {
+      const onError = (e) => {
+        server.removeListener('listening', onListening);
+        if (e.code === 'EADDRINUSE' && left > 0) return attempt(p + 1, left - 1);
+        reject(e);
+      };
+      const onListening = () => {
+        server.removeListener('error', onError);
+        resolve(`http://localhost:${p}/`);
+      };
+      server.once('error', onError);
+      server.once('listening', onListening);
+      server.listen(p);
+    };
+    attempt(port, tries);
+  });
 }
 
 const page = (title) => `<!doctype html>

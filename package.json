@@ -1,7 +1,7 @@
 {
-  "name": "promo-video-generator",
-  "version": "1.0.0",
-  "description": "Prompt + store URLs → 60 fps motion-graphics promo video (Playwright, HTML/CSS, FFmpeg, synthesized audio)",
+  "name": "store-promo-studio",
+  "version": "1.1.0",
+  "description": "Prompt + store URLs → 16:9 or 9:16 promo video (Playwright, HTML/CSS, FFmpeg, synthesized audio), product showcases and social publishing",
   "scripts": {
     "render": "node cli.js all",
     "video": "node cli.js video",
@@ -9,11 +9,22 @@
     "mux": "node cli.js mux",
     "stills": "node cli.js stills",
     "preview": "node cli.js preview",
-    "new": "node cli.js new"
+    "new": "node cli.js new",
+    "capture": "node cli.js capture",
+    "social": "node cli.js social",
+    "publish": "node cli.js publish",
+    "test": "node --test test/*.test.js",
+    "check": "node scripts/check.js",
+    "docker:build": "docker compose build",
+    "docker:test": "docker compose run --rm studio npm test",
+    "docker:check": "docker compose run --rm studio npm run check"
   },
   "type": "module",
   "devDependencies": {
     "playwright": "^1.49.1"
   },
-  "private": true
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
 }

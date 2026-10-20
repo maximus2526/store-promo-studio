@@ -148,6 +148,31 @@ export function synthesize({ sampleRate: SR = 48000 } = {}) {
   CHORDS.push([S3.lockup[0], [45, 48, 52, 57, 64]]);
   const chordAt = (t) => [...CHORDS].reverse().find(([t0]) => t >= t0)?.[1] || CHORDS[0][1];
 
+  if (CONFIG.mode === 'media') {
+    const M = T.m;
+    const CH = [[45, 52, 57, 60], [43, 50, 55, 59], [41, 48, 53, 57], [43, 50, 55, 60]];
+    for (let t0 = 0.2, i = 0; t0 < M.lockup[0]; t0 += 2, i++) {
+      const len = Math.min(2.15, M.lockup[0] - t0);
+      add(t0, len, pad(CH[i % 4].map(note), len, 0.15, 0.25, 520, 1300), { gain: 0.22, send: 0.55 });
+    }
+    add(0, 0.7, riser(0.7, 150, 1400), { gain: 0.35, send: 0.4 });
+    add(0.2, 1.1, impact, { gain: 0.7, send: 0.5 });
+    beats(0.2, M.lockup[0]).forEach((b, i) => {
+      add(b, 0.45, kick(1, 7), { gain: 0.85 });
+      if (i % 2 === 1) add(b, 0.28, clap, { gain: 0.3, send: 0.35 });
+      add(b + BEAT / 2, 0.18, hat(i % 4 === 3), { gain: 0.18, pan: 0.22 });
+      add(b + BEAT / 4, 0.05, hat(), { gain: 0.06, pan: -0.3 });
+      const root = [45, 45, 41, 43][i % 4];
+      add(b + BEAT / 2, 0.26, bass(note(root - 12), 0.16), { gain: 0.4 });
+    });
+    M.items.forEach((it, i) => {
+      add(it.start - 0.05, 0.28, whoosh(0.28), { gain: 0.22, pan: i % 2 ? 0.4 : -0.4 });
+      if (it.kind === 'video') add(it.start, 0.35, whoosh(0.35, false), { gain: 0.12, pan: 0.2 });
+    });
+    add(M.endCard[0] - 0.05, 1.2, impact, { gain: 0.65, send: 0.5 });
+    add(M.endCard[0], 0.5, crash, { gain: 0.16, send: 0.4 });
+    [81, 84, 88, 93].forEach((mm, i) => add(M.lockup[0] + 0.08 + i * 0.09, 0.7, bell(note(mm)), { gain: 0.08, send: 0.65 }));
+  } else {
   // ── scene 1: ambience + typing ─────────────────────────────
   add(0, S2.drop + 0.12, pad([note(45), note(48), note(52), note(57)], S2.drop + 0.12, 0.9, 0.12, 250, 1100), { gain: 0.3, send: 0.5 });
   add(0, S2.drop, (t) => Math.sin(TAU * 55 * t) * Math.min(1, t / 1.0) * 0.5, { gain: 0.25 });
@@ -156,12 +181,16 @@ export function synthesize({ sampleRate: SR = 48000 } = {}) {
   add(S1.enter, 0.05, uiClick, { gain: 0.35, send: 0.3 });
   S1.lines.forEach((t, i) => i % 2 === 1 && add(t, 0.15, pop(900 + i * 70), { gain: 0.15, pan: 0.3 - i * 0.08, send: 0.4 }));
   S1.checks.slice(0, CONFIG.terminal?.todos?.length ?? 4).forEach((t, i) => add(t, 0.05, uiClick, { gain: 0.16, pan: -0.2 + i * 0.12, send: 0.3 }));
-  add(S2.drop - 0.75, 0.75, riser(0.75, 160, 1500), { gain: 0.4, send: 0.4 });
+  // product mode has its own drop (P.drop, same moment) — don't stack two
+  const storeDrop = CONFIG.mode !== 'product';
+  if (storeDrop) add(S2.drop - 0.75, 0.75, riser(0.75, 160, 1500), { gain: 0.4, send: 0.4 });
 
   // ── scene 2: drop + groove (groove runs on through scene 3) ──
-  add(S2.drop, 1.6, impact, { gain: 0.95, send: 0.5 });
-  add(S2.drop, 1.6, crash, { gain: 0.22, send: 0.4 });
-  add(S2.drop, 0.5, stab([note(45), note(52), note(57), note(60), note(64)], 0.18), { gain: 0.55, send: 0.45 });
+  if (storeDrop) {
+    add(S2.drop, 1.6, impact, { gain: 0.95, send: 0.5 });
+    add(S2.drop, 1.6, crash, { gain: 0.22, send: 0.4 });
+    add(S2.drop, 0.5, stab([note(45), note(52), note(57), note(60), note(64)], 0.18), { gain: 0.55, send: 0.45 });
+  }
   S2.tra.forEach((t, i) => {
     add(t, 0.35, snare(180 + i * 25, 3200 + i * 500), { gain: [0.85, 0.75, 1.0][i], pan: [-0.25, 0.25, 0][i], send: 0.35 });
     add(t, 0.25, clap, { gain: 0.35, send: 0.4 });
@@ -188,6 +217,24 @@ export function synthesize({ sampleRate: SR = 48000 } = {}) {
   S2.roll.forEach((t, i) => add(t, 0.25, snare(200 + i * 18, 3500 + i * 300), { gain: 0.4 + i * 0.06, send: 0.3 }));
   add(S3.hit - 0.8, 0.8, riser(0.8, 300, 2400), { gain: 0.45, send: 0.4 });
 
+  // ── product mode: hero + real product page ─────────────────
+  if (CONFIG.mode === 'product' && T.p) {
+    const P = T.p;
+    add(P.drop, 1.5, impact, { gain: 0.9, send: 0.5 });
+    add(P.drop, 1.5, crash, { gain: 0.22, send: 0.45 });
+    add(P.drop - 0.7, 0.7, riser(0.7, 180, 1500), { gain: 0.35, send: 0.4 });
+    add(P.start, P.pageIn[0] - P.start, pad([note(45), note(52), note(57), note(60)], P.pageIn[0] - P.start, 0.2, 0.25, 520, 1300), { gain: 0.2, send: 0.55 });
+    add(P.image - 0.05, 0.45, whoosh(0.45, false), { gain: 0.28 });
+    add(P.title, 0.18, pop(720), { gain: 0.2, send: 0.35 });
+    add(P.price, 0.7, bell(note(81)), { gain: 0.1, send: 0.6 });
+    P.specs.forEach((t, i) => add(t, 0.16, pop(640 + i * 90), { gain: 0.15, pan: -0.4 + i * 0.25, send: 0.3 }));
+    add(P.gallery, 0.3, whoosh(0.3), { gain: 0.16, pan: 0.2 });
+    add(P.heroOut[0], 0.4, whoosh(0.4, false), { gain: 0.24 });
+    add(P.pageIn[0], 0.45, whoosh(0.45), { gain: 0.3 });
+    add(P.closeClick, 0.06, uiClick, { gain: 0.35, send: 0.2 });
+    add(P.out[0], 0.4, whoosh(0.4, false), { gain: 0.2 });
+  }
+
   // ── scene 3: showcase ──────────────────────────────────────
   add(S3.hit, 1.4, impact, { gain: 0.7, send: 0.6 });
   add(S3.hit, 1.8, crash, { gain: 0.2, send: 0.5 });
@@ -200,7 +247,9 @@ export function synthesize({ sampleRate: SR = 48000 } = {}) {
   S3.pins.forEach((t, i) => add(t, 0.2, pop(880 + i * 120), { gain: 0.22, pan: [-0.6, -0.6, 0.6][i], send: 0.4 }));
   add(S3.scroll[0], 0.6, whoosh(0.6), { gain: 0.12 });
   add(S3.modal[0] - 0.14, 0.36, whoosh(0.36), { gain: 0.28 });
-  [S3.quickClick, S3.addClick, S3.closeClick].forEach((t) => add(t, 0.06, uiClick, { gain: 0.42, send: 0.2 }));
+  // product mode schedules its own close click at the same time — click once
+  const pClicks = CONFIG.mode === 'product' && T.p ? [T.p.closeClick] : [];
+  [S3.quickClick, S3.addClick, S3.closeClick].filter((t) => !pClicks.includes(t)).forEach((t) => add(t, 0.06, uiClick, { gain: 0.42, send: 0.2 }));
   [0, 1].forEach((i) => add(S3.addClick + 0.06 + i * 0.09, 0.8, bell(note(86 + i * 5)), { gain: 0.1, pan: 0.3, send: 0.6 }));
   add(S3.cart[0] - 0.05, 0.4, whoosh(0.4), { gain: 0.26, pan: 0.6 });
   add(S3.cartOut[0], 0.3, whoosh(0.3, false), { gain: 0.2, pan: 0.6 });
@@ -227,6 +276,7 @@ export function synthesize({ sampleRate: SR = 48000 } = {}) {
   add(S3.lockup[0], 0.7, kick(1.2, 5), { gain: 0.9 });
   add(S3.lockup[0], 0.6, impact, { gain: 0.4, send: 0.6 });
   [81, 84, 88, 93].forEach((m, i) => add(S3.lockup[0] + 0.06 + i * 0.08, 0.6, bell(note(m)), { gain: 0.09, send: 0.7 }));
+  }
 
   // ── reverb (Freeverb-style combs + allpasses) ──────────────
   function reverb(input, spread) {

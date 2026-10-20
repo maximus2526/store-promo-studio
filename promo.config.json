@@ -1,5 +1,7 @@
 {
   "name": "leafline",
+  "format": "landscape",
+  "mode": "store",
   "prompt": "Зроби сайт у повному обсязі, а на виході — дизайн з цього сайту",
   "sites": [
     { "url": "https://leafline.example.com/", "label": "Leafline" },
@@ -37,5 +39,16 @@
   "pagespeed": { "enabled": true, "scores": [100, 100, 100, 100] },
   "lockup": { "title": "MCP Woodmart", "tagline": "Your complete WooCommerce store — built by AI." },
   "audio": { "track": null },
-  "render": { "blur": 4, "crf": 14 }
+  "social": {
+    "enabled": true,
+    "hashtags": "#woodmart #woocommerce #webdesign",
+    "links": "",
+    "platforms": {
+      "youtube": { "enabled": true, "privacy": "public" },
+      "instagram": { "enabled": true },
+      "facebook": { "enabled": true },
+      "tiktok": { "enabled": true }
+    }
+  },
+  "render": { "blur": 4, "crf": 18 }
 }

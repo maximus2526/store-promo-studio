@@ -7,12 +7,12 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ORIGIN = 'http://promo.local';
-const TYPES = { '.json': 'application/json', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const TYPES = { '.json': 'application/json', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' };
 
 export async function launch() {
   return chromium.launch({
     headless: true,
-    args: ['--force-color-profile=srgb', '--font-render-hinting=none', '--disable-lcd-text', '--hide-scrollbars'],
+    args: ['--force-color-profile=srgb', '--font-render-hinting=none', '--disable-lcd-text', '--hide-scrollbars', ...(process.env.PLAYWRIGHT_NO_SANDBOX ? ['--no-sandbox'] : [])],
   });
 }
 
@@ -40,11 +40,11 @@ export async function openStage(browser, { width, height, scale = 1, project }) 
   return {
     page,
     errors,
-    async frame(t, format = 'png') {
+    async frame(t, format = 'png', quality = 95) {
       await page.evaluate((tt) => window.__seek(tt), t);
       const { data } = await cdp.send('Page.captureScreenshot', {
         format,
-        quality: format === 'jpeg' ? 95 : undefined,
+        quality: format === 'jpeg' ? quality : undefined,
         optimizeForSpeed: true,
         captureBeyondViewport: false,
       });

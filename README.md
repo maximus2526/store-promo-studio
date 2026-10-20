@@ -1,8 +1,8 @@
-# Promo video generator: from a prompt and store URLs to a motion-graphics video
+# Store Promo Studio: from a prompt and store URLs to a promo video
 
-This tool makes a 1920×1080, 60 fps promo video with motion blur and a generated soundtrack, starting from a prompt and the URLs of real WooCommerce / Woodmart stores. Everything runs headless, and you never open a video editor.
+This tool makes a 60 fps promo video with motion blur and a generated soundtrack, starting from a prompt and the URLs of real WooCommerce / Woodmart stores. Two cuts come from the same project: **16:9 landscape** (1920×1080) and **9:16 Reels** (1080×1920). Everything runs headless, and you never open a video editor. It can also present a single product, turn your own photos and clips into a montage, and prepare posts for YouTube, Instagram, Facebook and TikTok.
 
-The video has three parts:
+**Store mode** has three parts:
 
 1. **Claude Code terminal.** Your prompt is typed in, the woodmart MCP is called, and the to-do list gets ticked off.
 2. **The store assembled in 3D** from real crops of the site, set to a beat drop and feature badges.
@@ -25,7 +25,28 @@ node cli.js all my-store
 
 `all` captures the sites, synthesizes the audio, renders the frames and saves `out/my-store.mp4`.
 
+For a vertical cut add `--reels` to `new` (or set `"format": "reels"`):
+
+```bash
+node cli.js new "Build me a complete store with the design of https://my-store.com/" --name my-reels --reels
+node cli.js all my-reels          # out/my-reels.mp4 at 1080×1920
+```
+
 While it renders, a **progress window** opens at `http://localhost:5179`. It shows the current stage, a live preview of the frame being rendered, the ETA and a **⏹ Stop** button. When the render finishes, the window plays the video. Use `--no-window` to turn it off.
+
+## Formats and modes
+
+| Mode | How to start | What the video shows |
+|---|---|---|
+| **Store** (default) | `new "<prompt + URL>"` | Terminal, the store assembled in 3D, a real browsing session (scroll, hover, Quick View, cart, Shop page, filter), PageSpeed and end titles |
+| **Product** | `new "<prompt + URL>" --product [--product-url URL]` | One product: gallery hero, name, price, attributes and the real product page. `--product-url` picks a specific product; otherwise the first product on the home page is used |
+| **Media** | `node cli.js import <folder> --name my-montage [--reels] [--music file]` | Your uploaded images and clips as a beat-cut montage, with an end card. No site capture needed |
+
+Formats: `landscape` (1920×1080) and `reels` (1080×1920). Set `"format"` in the project or pass `--format reels` to `stills`, `video`, `all`. The capture is shared between both cuts, so you only film the site once.
+
+**Product mode** captures the real gallery, price, attributes, description bullets and the add-to-cart interaction. Variable products (a size selector) may not expose a one-click add button; the video then skips the cart segment instead of failing.
+
+**Media mode** accepts a folder (or a list of files) of images and videos plus optional music. Images are normalised to at most 2560 px on the long side; clips are trimmed to 8 s, normalised to 30 fps and transcoded to **VP9/WebM** because Playwright's Chromium has no H.264 decoder. The final video is still H.264. Import writes `work/<name>/media/manifest.json` and creates `projects/<name>.json`, so you can edit the title, subtitle, CTA and URL before rendering.
 
 ## Project config
 
@@ -38,10 +59,10 @@ A project can be as small as this:
 Anything you leave out is filled in from defaults (`src/config.js`):
 
 - **Language:** Ukrainian or English, detected from the prompt.
-- **Terminal reply and to-do list:** written in that language.
-- **Brand:** Woodmart.
-- **Feature badges and headline:** standard texts.
-- **Pins, PageSpeed card and end titles:** standard texts.
+- **Terminal reply and to-do list:** written in that language, using the derived brand.
+- **Brand, lockup, headline and social copy:** derived from the captured site — see [Automatic branding](#automatic-branding).
+- **Feature badges:** standard texts.
+- **Pins and PageSpeed card:** standard texts.
 
 [`promo.config.json`](promo.config.json) is the full example and lists every option:
 
@@ -56,10 +77,23 @@ Anything you leave out is filled in from defaults (`src/config.js`):
 | `pins` | `designSystem`, `pageLoad`, `mobile`. Set one to `false` to hide it. Values like `0.2s` or `100%` animate |
 | `pagespeed` | `enabled`, four `scores` |
 | `lockup` | End title and tagline |
+| `format` | `landscape` (default) or `reels` |
+| `mode` | `store` (default), `product` or `media` |
+| `product` | `{ url }` for product mode (empty = first product on the page) |
+| `media` | `{ assets: { items: [...] }, music }` written by `import` |
+| `social` | Captions, hashtags, links, per-platform overrides and `enabled` |
 | `audio.track` | Your own music file instead of the synthesized one |
-| `render` | `blur` (motion-blur sub-frames), `crf` |
+| `render` | `blur` (motion-blur sub-frames), `crf` (default 18), `jpegQuality` |
 
 **The timeline adapts to the project.** A longer prompt types longer. If the capture can't find a step (for example, a site without Quick View, a side cart or a filter), that step is skipped instead of failing. Every extra site adds a tab segment. The end titles always land on the beat.
+
+### Automatic branding
+
+If a project does not set `brand`, `lockup`, `headline` or `social`, they are derived from the real site at capture/prepare time instead of the Woodmart defaults: the brand name (with its watermark and browser tab suffix), the end lockup, the headline and the social caption/hashtags. The terminal reply uses the derived brand, so it carries no vendor name. The resolved values are written to `work/<name>/config.json`; `projects/<name>.json` is never rewritten.
+
+The brand is read from the site itself — the page title, meta description, navigation and products. For example, the title `Інтернет магазин тактичного спорядження » Trailgear` gives the brand `Trailgear`.
+
+Explicit values in `projects/<name>.json` always win, key by key. Set `brand` (for example `{ "name": "Trailgear", "watermark": "TRAILGEAR", "tabSuffix": "Trailgear" }`), `lockup`, `headline` or `social` to keep a hand-written value; anything you leave out is still derived.
 
 ## Commands
 
@@ -67,7 +101,8 @@ Anything you leave out is filled in from defaults (`src/config.js`):
 
 | Command | What it does |
 |---|---|
-| `node cli.js new "<prompt with URLs>" [--name x]` | Creates `projects/<name>.json` |
+| `node cli.js new "<prompt with URLs>" [--name x] [--reels] [--product]` | Creates `projects/<name>.json` |
+| `node cli.js import <folder> --name x [--reels] [--music file]` | Imports photos/clips into a media project |
 | `node cli.js all [project]` | Full pipeline: capture (if needed), audio, video, mux |
 | `node cli.js capture [project]` | Re-captures the sites into `work/<name>/site<i>/` |
 | `node cli.js video [project] [--from 3 --to 7] [--blur 1]` | Frames only. `--blur 1` is a quick draft |
@@ -75,6 +110,42 @@ Anything you leave out is filled in from defaults (`src/config.js`):
 | `node cli.js mux [project] [--audio file]` | Merges video and audio, normalized to −14 LUFS / −1 dBTP |
 | `node cli.js stills [project] --t 2,5,9` | Saves review PNGs |
 | `node cli.js preview [project]` | Live loop in your browser |
+| `node cli.js social [project]` | Captions, thumbnails and a per-platform publish plan in `out/social/<name>/` |
+| `node cli.js publish [project] [--platforms youtube,instagram] [--yes]` | Dry run by default; `--yes` uploads |
+
+## Social publishing
+
+`social` writes `out/social/<name>/plan.json`, caption files and thumbnails. `publish` is a **dry run** unless you add `--yes`.
+
+Credentials come from the environment or `social.local.json` (git-ignored):
+
+```bash
+YT_ACCESS_TOKEN=...                 # or YT_CLIENT_ID + YT_CLIENT_SECRET + YT_REFRESH_TOKEN
+FB_PAGE_ID=... META_ACCESS_TOKEN=...
+IG_USER_ID=... META_ACCESS_TOKEN=...
+TIKTOK_ACCESS_TOKEN=...
+```
+
+- **YouTube** uploads landscape videos and vertical Shorts.
+- **Facebook** uploads to a Page.
+- **Instagram Reels** needs a public video URL (`--video-url` or `social.platforms.instagram.videoUrl`) because the Instagram API pulls the file.
+- **TikTok** uses the Content Posting API.
+
+A horizontal file is rejected for Reels/TikTok with a clear `9:16` warning; render the matching cut first.
+
+## Docker
+
+Everything runs in the container, so a capture never touches your local browser or site setup:
+
+```bash
+docker compose build
+docker compose run --rm studio npm test
+docker compose run --rm studio npm run check
+docker compose run --rm studio node cli.js capture my-store
+docker compose run --rm studio node cli.js all my-store --no-window
+```
+
+`work/`, `out/`, `projects/` and the repo are mounted, so captures and videos persist. The image includes Playwright Chromium and FFmpeg; `PLAYWRIGHT_NO_SANDBOX=1` is set for containers.
 
 ## How it works
 
@@ -87,6 +158,6 @@ Anything you leave out is filled in from defaults (`src/config.js`):
 | Sound | `src/audio/synth.js`. Generated sample by sample at 48 kHz with no samples: drums, bass, pads, risers, UI clicks and reverb |
 | Mix | FFmpeg two-pass `loudnorm` to −14 LUFS, AAC 320k |
 
-Output folders are git-ignored: `work/<name>/` holds the captures and intermediates, `out/<name>.mp4` is the final video.
+Output folders are git-ignored: `work/<name>/` holds the captures and intermediates, `out/<name>.mp4` is the final video. `social.local.json` and `.env*` are ignored too.
 
 **Note:** capturing the main store adds one product to the cart inside the headless browser session, so the side cart can be filmed. No order is created, and the session is discarded when the browser closes.

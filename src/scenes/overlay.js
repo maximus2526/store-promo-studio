@@ -22,7 +22,8 @@ export function build(stage) {
 
   return {
     update(t) {
-      const f = 0.8 * decay(t, T.s2.drop, 6) + 0.3 * decay(t, T.s3.hit, 6);
+      const flashes = T.m?.flashes || [T.s2.drop, T.s3.hit];
+      const f = flashes.reduce((sum, at, i) => sum + (i ? 0.3 : 0.8) * decay(t, at, 6), 0);
       css(flash, { opacity: String(Math.min(1, f)) });
       const fr = Math.floor(t * 60);
       const rr = rng(fr + 1);

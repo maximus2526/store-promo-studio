@@ -2,15 +2,8 @@
 // session: scroll → hover → quick view → add to cart → side cart → "Shop" →
 // shop page → AJAX filter → extra stores in new tabs → PageSpeed → titles.
 // Every segment is optional: timeline.js only schedules what the capture found.
-import { T, CONFIG, OFF } from '../timeline.js';
+import { T, CONFIG, LAYOUT, WIDTH, HEIGHT, OFF } from '../timeline.js';
 import { el, css, show, prog, ease, lerp, spring, path, $ } from './lib.js';
-import { HANDOFF_POSE } from './scene2.js';
-
-const PIN_POS = [
-  { key: 'designSystem', x: 70, y: 150, tx: 560, ty: 300 },
-  { key: 'pageLoad', x: 90, y: 780, tx: 560, ty: 720 },
-  { key: 'mobile', x: 1310, y: 120, tx: 1420, ty: 300 },
-];
 
 const CURSOR =
   '<svg viewBox="0 0 28 28"><path d="M5 3l17 9.5-7.4 1.8 4.6 8.2-3.3 1.8-4.6-8.2L6 21z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
@@ -41,8 +34,10 @@ export function build(stage, site) {
   const shopPath = shop ? new URL(shop.url).pathname : '/shop/';
   const box = (n, r) => r && css(n, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
 
+  const PIN_POS = LAYOUT.pins;
+  const B = LAYOUT.browser.scale;
   const root = el('div', 'scene s3', null, stage);
-  el('div', 's3-bg', '<i class="l1"></i><i class="l2"></i><i class="floor"></i>', root);
+  el('div', 's3-bg', '<i class="shot"></i><i class="l1"></i><i class="l2"></i><i class="floor"></i>', root).querySelector('.shot').style.backgroundImage = img('page');
   const cam = el('div', 's3-cam', null, root);
   const shadow = el('div', 's3-shadow', null, cam);
   const tabs = [site, ...extras].map((s, i) => `<div class="tab${i ? ' tx' : ''}">${esc(s.label)}${tabSuffix ? ` — ${esc(tabSuffix)}` : ''}</div>`).join('');
@@ -52,6 +47,8 @@ export function build(stage, site) {
     `<div class="bar"><i></i><i></i><i></i>${tabs}<div class="url"><span>🔒</span><em>${esc(host(site.url))}</em></div></div>`,
     cam,
   );
+  css(browser, { left: `${LAYOUT.browser.cx - 740}px`, top: `${LAYOUT.browser.cy - 440}px` });
+  css(shadow, { left: `${LAYOUT.browser.cx - 700}px`, top: `${LAYOUT.browser.cy + 390}px` });
   const chrome = $(browser, '.bar');
   const tabEls = [...browser.querySelectorAll('.tab')];
   const urlText = $(browser, '.url em');
@@ -123,7 +120,9 @@ export function build(stage, site) {
   const svgNS = 'http://www.w3.org/2000/svg';
   const lines = document.createElementNS(svgNS, 'svg');
   lines.setAttribute('class', 's3-lines');
-  lines.setAttribute('viewBox', '0 0 1920 1080');
+  lines.setAttribute('viewBox', `0 0 ${WIDTH} ${HEIGHT}`);
+  lines.setAttribute('width', String(WIDTH));
+  lines.setAttribute('height', String(HEIGHT));
   root.appendChild(lines);
   const pins = PIN_POS.map((p, i) => {
     const cfg = CONFIG.pins?.[p.key];
@@ -153,6 +152,8 @@ export function build(stage, site) {
     root,
   );
   const gauges = [...psi.querySelectorAll('.g')].map((g) => ({ fg: g.querySelector('.fg'), n: g.querySelector('.n') }));
+
+  if (LAYOUT.psi) css(psi, { left: `${LAYOUT.psi.x}px`, top: `${LAYOUT.psi.y}px`, width: `${LAYOUT.psi.w}px` });
 
   const lockup = el(
     'div',
@@ -208,9 +209,9 @@ export function build(stage, site) {
       const push = ease.inOutSine(prog(t, s.modal[0] - 0.2, s.modal[1] + 0.2)) * (1 - ease.inOutSine(prog(t, s.cartOut[0], s.cartOut[1] + 0.3)));
       const fpush = ease.inOutSine(prog(t, s.scroll3[0], s.filterClick)) * (1 - ease.inOutSine(prog(t, s.filter[1], s.cursorOut + 0.4)));
       const swing = s.extra.reduce((a, e) => a + Math.sin(Math.PI * prog(t, ...e.switch)), 0);
-      const ry = lerp(HANDOFF_POSE.ry, -12, pin) + drift * 8 + push * 4 + fpush * 5 + swing * 6;
-      const rx = lerp(HANDOFF_POSE.rx, 7, pin) - drift * 3;
-      const sc = lerp(HANDOFF_POSE.scale, 0.79, pin) + drift * 0.02 + push * 0.05 + fpush * 0.04;
+      const ry = lerp(LAYOUT.handoff.ry, -12, pin) + drift * 8 + push * 4 + fpush * 5 + swing * 6;
+      const rx = lerp(LAYOUT.handoff.rx, 7, pin) - drift * 3;
+      const sc = (lerp(0.6, LAYOUT.restScale, pin) + drift * 0.02 + push * 0.05 + fpush * 0.04) * B;
       const ty = -drift * 8;
       const tx = lerp(-25, 25, drift) * pin + fpush * 60 - swing * 40;
       css(browser, { transform: `translate(${tx}px,${ty}px) rotateX(${rx}deg) rotateY(${ry}deg) scale(${sc})` });

@@ -1,18 +1,21 @@
-// Entry point: loads the project (config + captured sites), builds all layers
-// and exposes window.__seek(t) for the headless renderer.
-//   ?project=<name>  which work/<name>/ to load (default: leafline)
+// Entry point: loads the project (config + captures or media), builds all
+// layers and exposes window.__seek(t) for the headless renderer.
+//   ?project=<name>  which work/<name>/ to load (required)
 //   ?play            loop in real time      ?t=3.2  freeze on a frame
 import { WIDTH, HEIGHT, configure } from '../timeline.js';
 import * as timeline from '../timeline.js';
 import * as scene1 from './scene1.js';
 import * as scene2 from './scene2.js';
 import * as scene3 from './scene3.js';
+import * as product from './product.js';
+import * as media from './media.js';
 import * as overlay from './overlay.js';
 
 const stage = document.getElementById('stage');
 const params = new URLSearchParams(location.search);
-const project = params.get('project') || 'leafline';
-const WORK = `/work/${project}`;
+const project = params.get('project');
+if (!project) throw new Error('Add ?project=<name> to the URL, e.g. ?project=my-store (see projects/)');
+const WORK = `/work/${encodeURIComponent(project)}`;
 
 // only what the capture actually produced (a missing image would 404)
 const mainAssets = (l) =>
@@ -28,10 +31,56 @@ const mainAssets = (l) =>
     l.shop?.filteredHeight && 'shop-filtered',
   ].filter(Boolean);
 
+function setupStage() {
+  // the stage is laid out natively for the chosen format (16:9 or 9:16)
+  stage.style.width = `${WIDTH}px`;
+  stage.style.height = `${HEIGHT}px`;
+  document.documentElement.style.width = `${WIDTH}px`;
+  document.documentElement.style.height = `${HEIGHT}px`;
+  document.body.style.width = `${WIDTH}px`;
+  document.body.style.height = `${HEIGHT}px`;
+  stage.classList.toggle('compact', timeline.LAYOUT.compact);
+  stage.classList.toggle('tall', HEIGHT > WIDTH);
+}
+
+// Decode every image and load every clip before the first frame; a clip that
+// fails to load is an error, not a silently black slide.
+const isVideo = (src) => /\.(webm|mp4|mov)$/i.test(src);
+async function decodeAll(files) {
+  await Promise.all(
+    files.map(async (src) => {
+      if (isVideo(src)) {
+        const v = document.createElement('video');
+        Object.assign(v, { muted: true, preload: 'auto', src });
+        await new Promise((resolve, reject) => {
+          v.addEventListener('loadeddata', resolve, { once: true });
+          v.addEventListener('error', () => reject(new Error(`video failed to load: ${src}`)), { once: true });
+        });
+        return v;
+      }
+      const img = new Image();
+      img.src = src;
+      await img.decode().catch(() => {});
+      return img;
+    }),
+  );
+}
+
 async function loadProject() {
   const json = (u) => fetch(u).then((r) => (r.ok ? r.json() : null), () => null);
   const config = await json(`${WORK}/config.json`);
-  if (!config) throw new Error(`No ${WORK}/config.json — run "node cli.js capture" first`);
+  if (!config) throw new Error(`No ${WORK}/config.json — run "node cli.js ${project}" first`);
+
+  if (config.mode === 'media') {
+    const manifest = await json(`${WORK}/media/manifest.json`);
+    if (!manifest) throw new Error('No media/manifest.json — run "node cli.js import <folder>" first');
+    config.media.assets = manifest;
+    configure(config, []);
+    setupStage();
+    await decodeAll(manifest.items.filter((it) => it?.file).map((it) => `${WORK}/media/${it.file}`));
+    return { media: manifest, base: `${WORK}/media/` };
+  }
+
   const sites = [];
   for (let i = 0; i < config.sites.length; i++) {
     const layout = await json(`${WORK}/site${i}/layout.json`);
@@ -39,28 +88,27 @@ async function loadProject() {
     sites.push({ ...layout, base: `${WORK}/site${i}/`, label: config.sites[i].label || layout.title?.split(/\s[–|-]\s/)[0] || `Store ${i + 1}`, url: config.sites[i].url });
   }
   if (!sites.length) throw new Error('No captured sites');
+  configure(config, sites);
+  setupStage();
+
   // decode every capture up front so no frame is grabbed before an image paints
   const files = [...mainAssets(sites[0]).map((n) => `${sites[0].base}${n}.png`), ...sites.slice(1).map((s) => `${s.base}page.png`)];
-  window.__imgs = await Promise.all(
-    files.map(async (src) => {
-      const img = new Image();
-      img.src = src;
-      await img.decode().catch(() => {});
-      return img;
-    }),
-  );
-  configure(config, sites);
+  const productFiles = (sites[0].product?.images || []).map((name) => `${sites[0].base}${name}`);
+  await decodeAll([...files, ...productFiles]);
   return { ...sites[0], extras: sites.slice(1) };
 }
 
-window.__ready = Promise.all([document.fonts.ready, loadProject()]).then(([, site]) => {
-  const layers = [scene1, scene2, scene3, overlay].map((s) => s.build(stage, site));
-  window.__seek = (t) => {
-    for (const l of layers) l.update(t);
+window.__ready = Promise.all([document.fonts.ready, loadProject()]).then(async ([, site]) => {
+  const mode = timeline.CONFIG.mode;
+  const only = mode === 'media' ? [media, overlay] : mode === 'product' ? [scene1, product, overlay] : [scene1, scene2, scene3, overlay];
+  const layers = only.map((s) => s.build(stage, site));
+  // Scenes with real video need to await seeking before the frame is grabbed.
+  window.__seek = async (t) => {
+    for (const l of layers) await l.update(t);
     return t;
   };
-  window.__seek(0);
-  return { duration: timeline.DURATION, width: WIDTH, height: HEIGHT };
+  await window.__seek(0);
+  return { duration: timeline.DURATION, width: WIDTH, height: HEIGHT, format: timeline.FORMAT.name };
 });
 
 if (params.has('play') || params.has('t')) {
@@ -78,3 +126,8 @@ if (params.has('play') || params.has('t')) {
     loop();
   });
 }
+
+window.__ready.catch((e) => {
+  console.error(e);
+  document.body.innerHTML = `<pre style="color:#f66;font:14px/1.5 monospace;padding:24px;white-space:pre-wrap">${String(e.message || e)}</pre>`;
+});

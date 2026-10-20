@@ -22,7 +22,8 @@ const rect = (el) => {
 };
 
 async function settle(page, ms = 600) {
-  await page.waitForLoadState('networkidle').catch(() => {});
+  // short, best-effort idle wait: chat widgets / analytics beacons never go idle
+  await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
   await page.waitForTimeout(ms);
 }
 
@@ -43,6 +44,32 @@ async function dismissPopups(page) {
     .catch(() => {});
 }
 
+async function loadImages(page) {
+  await page.evaluate(() => {
+    document.querySelectorAll('img[data-src], img[data-lazy], img[data-srcset]').forEach((img) => {
+      img.loading = 'eager';
+      const src = img.getAttribute('data-src') || img.getAttribute('data-lazy');
+      if (src) img.setAttribute('src', src);
+      const srcset = img.getAttribute('data-srcset');
+      if (srcset) img.setAttribute('srcset', srcset);
+    });
+  });
+  await page.waitForTimeout(600);
+  await page.evaluate(() => Promise.all([...document.images].filter((i) => !i.complete).map((i) => new Promise((r) => {
+    i.onload = i.onerror = r;
+    setTimeout(r, 4000);
+  }))));
+}
+
+// Chromium can't screenshot taller pages reliably (~16k px texture limit)
+const MAX_SHOT = 16000;
+
+// "load" + a short settle instead of a hard "networkidle" gate
+async function openPage(page, url) {
+  await page.goto(url, { waitUntil: 'load', timeout: 90000 });
+  await settle(page, 1200);
+}
+
 async function scrollThrough(page) {
   const h = await page.evaluate(() => document.documentElement.scrollHeight);
   for (let y = 0; y < h; y += 500) {
@@ -54,16 +81,16 @@ async function scrollThrough(page) {
   await dismissPopups(page);
 }
 
-export async function captureSite({ url, outDir, target = 1, light = false, log = console.log }) {
+export async function captureSite({ url, outDir, target = 1, light = false, log = console.log, product = false, productUrl = null }) {
   await mkdir(outDir, { recursive: true });
-  const browser = await chromium.launch({ args: ['--hide-scrollbars', '--force-color-profile=srgb'] });
+  const browser = await chromium.launch({ args: ['--hide-scrollbars', '--force-color-profile=srgb', ...(process.env.PLAYWRIGHT_NO_SANDBOX ? ['--no-sandbox'] : [])] });
   const layout = { url, width: W, viewport: { w: W, h: H } };
   try {
     const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
     page.setDefaultTimeout(15000);
     log(`  · loading ${url}`);
-    await page.goto(url, { waitUntil: 'networkidle', timeout: 90000 });
+    await openPage(page, url);
     await page.addStyleTag({ content: CLEAN_CSS });
     await scrollThrough(page);
 
@@ -73,24 +100,86 @@ export async function captureSite({ url, outDir, target = 1, light = false, log 
       await page.evaluate((rectSrc) => {
         const rect = new Function(`return ${rectSrc}`)();
         const top = document.querySelector('[data-elementor-type="wp-page"]') || document.querySelector('.entry-content');
+        const text = (el) => (el?.textContent || '').replace(/\s+/g, ' ').trim();
+        const visible = (el) => {
+          if (!el) return false;
+          const b = el.getBoundingClientRect();
+          if (b.width <= 0 || b.height <= 0) return false;
+          const cs = getComputedStyle(el);
+          return cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0;
+        };
+        const meta = (sel) => (document.querySelector(sel)?.getAttribute('content') || '').replace(/\s+/g, ' ').trim();
+        const cleansed = (v) => {
+          let s = (v || '').replace(/\s+/g, ' ').trim();
+          const generic = '(?:Інтернет[\\s-]*магазин|Official store|Online store|Shop|Home|Головна)(?=\\s|$|[-–—|·:•])';
+          const prefix = new RegExp(`^${generic}\\s*[-–—|·:•]?\\s*`, 'i');
+          const suffix = new RegExp(`\\s*[-–—|·:•]?\\s*${generic}$`, 'i');
+          for (let changed = true; changed && s; ) {
+            changed = false;
+            const p = s.replace(prefix, '').trim();
+            if (p !== s) { s = p; changed = true; }
+            const q = s.replace(suffix, '').trim();
+            if (q !== s) { s = q; changed = true; }
+          }
+          return s;
+        };
+        const logoImg = document.querySelector('.wd-logo img');
+        const navSels = [
+          '.whb-header .wd-nav-main > li > a',
+          '.whb-header .wd-header-main-nav > ul > li > a',
+          '.whb-header .wd-header-nav .wd-nav > li > a',
+          '.whb-header nav > ul > li > a',
+          'header nav > ul > li > a',
+        ];
+        const nav = [...new Set(
+          navSels.flatMap((s) => [...document.querySelectorAll(s)])
+            .filter(visible)
+            .map(text)
+            .filter(Boolean),
+        )].slice(0, 8);
+        const themeSels = ['.single_add_to_cart_button', '.button', '.wd-button-primary'];
+        let themeColor = meta('meta[name="theme-color"]');
+        if (!themeColor) {
+          for (const s of themeSels) {
+            const el = [...document.querySelectorAll(s)].find(visible);
+            if (el) { themeColor = getComputedStyle(el).backgroundColor; break; }
+          }
+        }
+        const hero = [...document.querySelectorAll('h1, h2')].find(visible);
         return {
           height: document.documentElement.scrollHeight,
           title: document.title,
           header: rect(document.querySelector('.whb-header')),
           topbar: rect(document.querySelector('.whb-top-bar')),
           sections: top ? [...top.children].map(rect).filter((r) => r && r.h > 40) : [],
-          cards: [...document.querySelectorAll('.wd-product, .product-grid-item')].slice(0, 8).map((e) => ({
-            ...rect(e),
-            img: rect(e.querySelector('.product-element-top, .product-image-link, img')),
-            qv: rect(e.querySelector('.wd-quick-view-btn, .quick-view')),
-            name: (e.querySelector('.wd-entities-title, h3')?.textContent || '').trim(),
-          })),
+          cards: [...document.querySelectorAll('.wd-product, .product-grid-item')]
+            .map((e) => ({
+              ...rect(e),
+              img: rect(e.querySelector('.product-element-top, .product-image-link, img')),
+              qv: rect(e.querySelector('.wd-quick-view-btn, .quick-view')),
+              name: (e.querySelector('.wd-entities-title, h3')?.textContent || '').trim(),
+            }))
+            .filter((c) => c.w > 40 && c.h > 40)
+            .slice(0, 8),
           footer: rect(document.querySelector('.footer-container, footer')),
           brand: (document.querySelector('.wd-logo img')?.alt || document.querySelector('.wd-logo')?.textContent || '').trim(),
+          brandName: [
+            meta('meta[property="og:site_name"]'),
+            logoImg?.alt,
+            text(document.querySelector('.site-title a')),
+            text(document.querySelector('.wd-logo')),
+            // no "first header link" fallback: on logo-image sites that picks up
+            // "Login / Register", a phone number or a shipping notice
+          ].map(cleansed).find(Boolean) || '',
+          description: (meta('meta[name="description"]') || meta('meta[property="og:description"]')).slice(0, 300).trim(),
+          logo: logoImg?.src || '',
+          themeColor,
+          nav,
+          heroHeading: text(hero).slice(0, 120),
         };
       }, rect.toString()),
     );
-    layout.height = Math.min(layout.height, 16000);
+    layout.height = Math.min(layout.height, MAX_SHOT);
 
     log('  · full page');
     await dismissPopups(page);
@@ -109,6 +198,20 @@ export async function captureSite({ url, outDir, target = 1, light = false, log 
       await page.mouse.move(5, 600);
       await page.evaluate(() => scrollTo(0, 1400));
       await page.waitForTimeout(1200);
+      // Woodmart sticky headers are often translucent: freeze them on an opaque
+      // background, otherwise the captured crop ghosts the page behind it.
+      await page.evaluate(() => {
+        const clear = (v) => !v || v === 'transparent' || /rgba\([^)]*,\s*0\)$/.test(v);
+        const body = getComputedStyle(document.body).backgroundColor;
+        const fill = clear(body) ? '#ffffff' : body;
+        const h = document.querySelector('.whb-sticked, .whb-header.whb-sticked, .whb-main-header');
+        const row = h?.querySelector('.whb-sticky-row, .whb-general-header') || h;
+        for (const el of [h, row].filter(Boolean)) {
+          if (clear(getComputedStyle(el).backgroundColor)) el.style.backgroundColor = fill;
+          el.style.backdropFilter = 'none';
+          el.style.boxShadow = 'none';
+        }
+      });
       const sticky = await page.evaluate(() => {
         const h = document.querySelector('.whb-sticked, .whb-header.whb-sticked, .whb-main-header');
         const b = (h?.querySelector('.whb-sticky-row, .whb-general-header') || h)?.getBoundingClientRect();
@@ -144,7 +247,7 @@ export async function captureSite({ url, outDir, target = 1, light = false, log 
     } catch {}
     // product → quick view → add to cart → side cart: the real Woodmart purchase flow.
     // Adds one item to this headless session's cart only (gone when the browser closes).
-    const ti = layout.cards[target] ? target : 0;
+    const ti = layout.cards[target] && layout.cards[target].w > 40 ? target : 0;
     const card = layout.cards[ti];
     layout.target = ti;
     let handle = null;
@@ -155,9 +258,26 @@ export async function captureSite({ url, outDir, target = 1, light = false, log 
         await page.evaluate((y) => scrollTo(0, y), scrollY);
         await settle(page, 500);
         await dismissPopups(page);
-        handle = (await page.$$('.wd-product, .product-grid-item'))[ti];
-        await handle.hover({ position: { x: card.w / 2, y: card.h * 0.35 }, timeout: 8000 });
-        await page.waitForTimeout(900);
+        // side-cart / popup layers intercept hover events on some themes
+        await page.evaluate(() => {
+          document.querySelectorAll('.wd-close-side, .mfp-bg, .wd-popup-builder-wrap, .wd-promo-popup, .wd-age-verify').forEach((e) => e.remove());
+          document.documentElement.style.removeProperty('overflow');
+        });
+        const handles = await page.$$('.wd-product, .product-grid-item');
+        for (const h of handles) {
+          const b = await h.boundingBox();
+          if (b && Math.abs(b.x - card.x) < 12 && Math.abs(b.y - (card.y - scrollY)) < 12) {
+            handle = h;
+            break;
+          }
+        }
+        handle ||= handles[ti] || handles[0];
+        const hb = await handle.boundingBox();
+        if (!hb) throw new Error('product card is not visible');
+        // mouse.move instead of handle.hover: carousels keep animating and
+        // Playwright's stability wait can time out on them.
+        await page.mouse.move(hb.x + card.w / 2, hb.y + card.h * 0.35);
+        await page.waitForTimeout(1200);
         const pad = 24;
         const clip = { x: card.x - pad, y: card.y - scrollY - pad, width: card.w + pad * 2, height: card.h + pad * 2 + 60 };
         await page.screenshot({ path: path.join(outDir, 'hover.png'), clip });
@@ -179,19 +299,28 @@ export async function captureSite({ url, outDir, target = 1, light = false, log 
         log('  · quick view popup');
         await dismissPopups(page);
         await handle.$eval('.open-quick-view, .wd-quick-view-btn a', (a) => a.click());
-        await page.waitForSelector('.mfp-ready .mfp-content .product-quick-view', { state: 'visible', timeout: 15000 });
-        await settle(page, 1800);
-        const box = await page.$('.mfp-content');
+        // themes use a few different quick-view containers; take the first one
+        // that actually becomes visible instead of waiting for one class name
+        await page.waitForTimeout(2200);
+        const qvSel = '.mfp-content, .wd-quick-view-content, .quick-view-content, .wd-quick-view-popup';
+        const box = await page.$(qvSel);
+        if (!box || !(await box.isVisible())) throw new Error('quick view did not open');
+        await settle(page, 1200);
         await box.screenshot({ path: path.join(outDir, 'quickview.png') });
+        const addSel = '.single_add_to_cart_button';
+        const add = await box.$(addSel);
         // positions are viewport coordinates at flowScroll
+        const ab = add && (await add.boundingBox());
+        const qvRect = await vrect(qvSel);
+        if (!ab || !qvRect || qvRect.h < 200) throw new Error('quick view has no usable add-to-cart button');
         layout.quickview = {
-          ...(await vrect('.mfp-content')),
-          close: await vrect('.mfp-wrap .mfp-close, .mfp-wrap [class*="close"]'),
-          add: await vrect('.mfp-content .single_add_to_cart_button'),
+          ...qvRect,
+          close: await vrect('.mfp-wrap .mfp-close, .mfp-wrap [class*="close"], .wd-quick-view-popup [class*="close"]'),
+          add: { x: Math.round(ab.x), y: Math.round(ab.y), w: Math.round(ab.width), h: Math.round(ab.height) },
         };
 
         log('  · add to cart → side cart');
-        await page.click('.mfp-content .single_add_to_cart_button');
+        await add.click();
         await page.waitForSelector('.cart-widget-side.wd-opened', { timeout: 15000 });
         await settle(page, 1500);
         const side = await page.$('.cart-widget-side');
@@ -207,68 +336,207 @@ export async function captureSite({ url, outDir, target = 1, light = false, log 
           await page.screenshot({ path: path.join(outDir, 'sticky-cart.png'), clip: { x: 0, y: 0, width: W, height: layout.sticky.h } });
           layout.stickyCart = true;
         }
-        // "Shop" link in the sticky header (viewport coords), then the shop page itself
-        const nav = await page.evaluate(() => {
-          const a = [...document.querySelectorAll('.whb-header .wd-nav-main > li > a')].find((e) => {
-            const b = e.getBoundingClientRect();
-            return b.top >= 0 && b.top < 80 && b.width > 0;
-          });
-          if (!a) return null;
-          const b = a.getBoundingClientRect();
-          return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), href: a.href, label: a.textContent.trim() };
-        });
-        if (nav) {
-          layout.shopNav = nav;
-          log(`  · shop page (${nav.href})`);
-          await page.goto(nav.href, { waitUntil: 'networkidle', timeout: 90000 });
-          await page.addStyleTag({ content: CLEAN_CSS });
-          await scrollThrough(page);
-          const sh = await page.evaluate(() => document.documentElement.scrollHeight);
-          await page.screenshot({ path: path.join(outDir, 'shop.png'), fullPage: true, clip: { x: 0, y: 0, width: W, height: sh } });
-          const shop = await page.evaluate((rs) => {
-            const rect = new Function(`return ${rs}`)();
-            const f = document.querySelector('.wd-swatches-filter a, .woocommerce-widget-layered-nav-list a, .wd-filter-list a');
-            return {
-              grid: rect(document.querySelector('.products, .wd-products')),
-              filter: f ? { ...rect(f), label: f.textContent.trim(), href: f.href } : null,
-            };
-          }, rect.toString());
-          layout.shop = { url: nav.href, height: sh, ...shop };
-          if (shop.filter) {
-            log(`  · AJAX filter: ${shop.filter.label}`);
-            await page.evaluate((y) => scrollTo(0, y), Math.max(0, shop.filter.y - 400));
-            await page.waitForTimeout(500);
-            await dismissPopups(page);
-            await page.click('.wd-swatches-filter a, .woocommerce-widget-layered-nav-list a, .wd-filter-list a');
-            await settle(page, 2000);
-            await page.evaluate(() => scrollTo(0, 0));
-            await scrollThrough(page);
-            const fh = await page.evaluate(() => document.documentElement.scrollHeight);
-            await page.screenshot({ path: path.join(outDir, 'shop-filtered.png'), fullPage: true, clip: { x: 0, y: 0, width: W, height: fh } });
-            layout.shop.filteredHeight = fh;
-          }
-        }
       } catch (e) {
         log(`  ! purchase flow not fully captured (${e.message.split('\n')[0]})`);
       }
     }
 
+
+    if (product) {
+      try {
+        const purl = productUrl || (await page.evaluate(() => document.querySelector('.wd-product a[href*="/product/"], a.woocommerce-LoopProduct-link, .product-grid-item a[href*="/product/"]')?.href || null));
+        if (purl) await captureProduct(ctx, purl, outDir, layout, log);
+        else log('  ! no product link found — product mode falls back to the first product card');
+      } catch (e) {
+        log(`  ! product capture failed (${e.message.split('\n')[0]})`);
+      }
+    }
+
+    await captureShop(page, layout, outDir, log);
+
     await ctx.close();
 
-    // mobile
-    log('  · mobile');
-    const m = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-    const mp = await m.newPage();
-    await mp.goto(url, { waitUntil: 'networkidle', timeout: 90000 });
-    await mp.addStyleTag({ content: CLEAN_CSS });
-    await scrollThrough(mp);
-    const mh = Math.min(await mp.evaluate(() => document.documentElement.scrollHeight), 4200);
-    await mp.screenshot({ path: path.join(outDir, 'mobile.png'), fullPage: true, clip: { x: 0, y: 0, width: 390, height: mh } });
-    layout.mobile = { w: 390, h: mh };
-    await m.close();
+    // mobile (optional like every other extra step: a failure must not lose the desktop capture)
+    try {
+      log('  · mobile');
+      const m = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+      const mp = await m.newPage();
+      mp.setDefaultTimeout(15000);
+      await openPage(mp, url);
+      await mp.addStyleTag({ content: CLEAN_CSS });
+      await scrollThrough(mp);
+      const mh = Math.min(await mp.evaluate(() => document.documentElement.scrollHeight), 4200);
+      await mp.screenshot({ path: path.join(outDir, 'mobile.png'), fullPage: true, clip: { x: 0, y: 0, width: 390, height: mh } });
+      layout.mobile = { w: 390, h: mh };
+      await m.close();
+    } catch (e) {
+      log(`  ! mobile not captured (${e.message.split('\n')[0]})`);
+    }
   } finally {
     await browser.close();
   }
   await writeFile(path.join(outDir, 'layout.json'), JSON.stringify(layout, null, 1));
   return layout;
+}
+
+
+// Product presentation assets: real gallery images, copy, price and the
+// add-to-cart interaction from the product page.
+async function captureProduct(ctx, url, outDir, layout, log) {
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15000);
+  try {
+    log(`  · product page ${url}`);
+    await openPage(page, url);
+    await page.addStyleTag({ content: CLEAN_CSS });
+    await scrollThrough(page);
+    await loadImages(page);
+    await dismissPopups(page);
+    const info = await page.evaluate((rs) => {
+      const rect = new Function(`return ${rs}`)();
+      const txt = (s) => [...document.querySelectorAll(s)].map((e) => (e.innerText || '').replace(/\s+/g, ' ').trim()).find(Boolean) || '';
+      const gallery = [...document.querySelectorAll('.woocommerce-product-gallery img, .wd-product-gallery img, .product-images img')]
+        .map((i) => i.getAttribute('data-large_image') || i.getAttribute('data-src') || i.currentSrc || i.src)
+        .filter(Boolean);
+      const cleanPrice = (v) => v.split(/\s*(?:Діапазон цін|Price range)\s*:/i)[0].trim();
+      return {
+        url: location.href,
+        title: txt('.product_title') || txt('h1'),
+        price: cleanPrice(txt('.entry-summary .price ins .amount') || txt('.entry-summary .price > .amount') || txt('.entry-summary .price') || txt('.summary .price ins .amount') || txt('.summary .price') || txt('.price')),
+        regular: txt('.summary .price del .amount'),
+        rating: document.querySelector('.woocommerce-product-rating .star-rating')?.getAttribute('aria-label') || '',
+        reviews: txt('.woocommerce-review-link'),
+        sku: txt('.sku'),
+        short: txt('.woocommerce-product-details__short-description'),
+        categories: [...document.querySelectorAll('.posted_in a, .product_meta .posted_in a')].map((a) => a.textContent.trim()).filter(Boolean),
+        bullets: [...document.querySelectorAll('.woocommerce-product-details__short-description li, #tab-description li, .wd-product-details li')].map((l) => l.textContent.trim()).filter(Boolean).slice(0, 6),
+        attributes: [...document.querySelectorAll('.woocommerce-product-attributes tr, .shop_attributes tr')]
+          .map((tr) => {
+            const th = tr.querySelector('th');
+            const td = tr.querySelector('td');
+            return th && td ? { name: th.textContent.trim(), value: td.textContent.trim() } : null;
+          })
+          .filter(Boolean)
+          .slice(0, 8),
+        gallery: [...new Set(gallery)].slice(0, 6),
+        summary: rect(document.querySelector('.summary, .wd-single-product') || document.querySelector('.product_title')?.closest('div')),
+        add: rect(document.querySelector('.single_add_to_cart_button')),
+        height: Math.min(document.documentElement.scrollHeight, 12000),
+        brand: (document.querySelector('.wd-logo img')?.alt || '').trim(),
+      };
+    }, rect.toString());
+    if (!info.title) throw new Error('no product title on the page');
+
+    const height = Math.max(900, info.height);
+    await page.screenshot({ path: path.join(outDir, 'product-page.png'), fullPage: true, clip: { x: 0, y: 0, width: W, height } });
+
+    const images = [];
+    for (let i = 0; i < info.gallery.length; i++) {
+      try {
+        const res = await page.request.get(info.gallery[i]);
+        if (!res.ok()) continue;
+        const type = res.headers()['content-type'] || '';
+        if (/svg/i.test(type) || /\.svg(\?|$)/i.test(info.gallery[i])) continue; // placeholders
+        const body = await res.body();
+        if (body.length < 5000) continue;
+        const ext = /png/i.test(type) ? 'png' : /webp/i.test(type) ? 'webp' : /gif/i.test(type) ? 'gif' : 'jpg';
+        const name = `product-${images.length + 1}.${ext}`;
+        await writeFile(path.join(outDir, name), body);
+        images.push(name);
+      } catch {}
+    }
+
+    let cart = null;
+    if (info.add) {
+      try {
+        const y = Math.max(0, (info.summary?.y || 0) - 120);
+        await page.evaluate((yy) => scrollTo(0, yy), y);
+        await page.waitForTimeout(600);
+        await dismissPopups(page);
+        const btn = await page.$('.single_add_to_cart_button');
+        if (btn) {
+          await btn.click();
+          await page.waitForSelector('.cart-widget-side.wd-opened', { timeout: 12000 });
+          await settle(page, 1200);
+          const side = await page.$('.cart-widget-side');
+          const b = side && (await side.boundingBox());
+          if (b) {
+            await side.screenshot({ path: path.join(outDir, 'product-cart.png') });
+            cart = { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) };
+          }
+        }
+      } catch (e) {
+        log(`  ! add-to-cart not captured (${e.message.split('\n')[0]})`);
+      }
+    }
+
+    layout.product = {
+      ...info,
+      images,
+      cart,
+      pageHeight: height,
+      scrollY: Math.max(0, (info.summary?.y || info.add?.y || 700) - 140),
+      viewport: { w: W, h: H },
+    };
+    log(`  · product: ${info.title}${images.length ? ` · ${images.length} images` : ''}${cart ? ' · cart' : ''}`);
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+
+// The Shop link (sticky header preferred, normal header fallback), the shop
+// page and the AJAX filter — independent of the quick-view flow.
+async function captureShop(page, layout, outDir, log) {
+  try {
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.waitForTimeout(600);
+    const nav = await page.evaluate(() => {
+      const links = [...document.querySelectorAll('.whb-header a, .wd-nav-main a, header a, nav a')]
+        .filter((el) => /\/shop(\/|$)|\/magazin/i.test(el.href) || /^(shop|магазин|каталог)$/i.test(el.textContent.trim()))
+        .map((el) => ({ el, b: el.getBoundingClientRect() }))
+        .filter(({ b }) => b.width > 0 && b.height > 0)
+        .sort((a, c) => a.b.top - c.b.top);
+      const hit = links[0];
+      if (!hit) return null;
+      const b = hit.b;
+      return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), href: hit.el.href, label: hit.el.textContent.trim() };
+    });
+    if (!nav) return;
+    layout.shopNav = nav;
+    log(`  · shop page (${nav.href})`);
+    await openPage(page, nav.href);
+    await page.addStyleTag({ content: CLEAN_CSS });
+    await scrollThrough(page);
+    const sh = Math.min(await page.evaluate(() => document.documentElement.scrollHeight), MAX_SHOT);
+    await page.screenshot({ path: path.join(outDir, 'shop.png'), fullPage: true, clip: { x: 0, y: 0, width: W, height: sh } });
+    const shop = await page.evaluate((rs) => {
+      const rect = new Function(`return ${rs}`)();
+      const f = document.querySelector('.wd-swatches-filter a, .woocommerce-widget-layered-nav-list a, .wd-filter-list a, .widget_layered_nav a');
+      return {
+        grid: rect(document.querySelector('.products, .wd-products')),
+        filter: f ? { ...rect(f), label: f.textContent.trim(), href: f.href } : null,
+      };
+    }, rect.toString());
+    layout.shop = { url: nav.href, height: sh, ...shop };
+    if (shop.filter) {
+      log(`  · AJAX filter: ${shop.filter.label}`);
+      await page.evaluate((y) => scrollTo(0, y), Math.max(0, shop.filter.y - 400));
+      await page.waitForTimeout(500);
+      await dismissPopups(page);
+      await page.click('.wd-swatches-filter a, .woocommerce-widget-layered-nav-list a, .wd-filter-list a, .widget_layered_nav a');
+      await settle(page, 2500);
+      await page.waitForLoadState('networkidle').catch(() => {});
+      await page.evaluate(() => scrollTo(0, 0));
+      await scrollThrough(page);
+      const fh = Math.min(await page.evaluate(() => document.documentElement.scrollHeight), MAX_SHOT);
+      // a failed AJAX filter often leaves a blank viewport-height page: skip it
+      if (fh > H + 200) {
+        await page.screenshot({ path: path.join(outDir, 'shop-filtered.png'), fullPage: true, clip: { x: 0, y: 0, width: W, height: fh } });
+        layout.shop.filteredHeight = fh;
+      } else log('  · filter result is empty — skipped');
+    }
+  } catch (e) {
+    log(`  ! shop page not captured (${e.message.split('\n')[0]})`);
+  }
 }

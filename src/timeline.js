@@ -1,22 +1,104 @@
-// Single source of truth for timing, built from the project config and the
-// captured site layouts. The browser scenes AND the Node audio synth call
-// configure() with the same inputs, so every hit, click and keystroke lands
-// on the same frame. Exports are live bindings: read them after configure().
+// Single source of truth for timing and layout, built from the project config
+// and the captured site layouts. The browser scenes AND the Node audio synth
+// call configure() with the same inputs, so every hit, click and keystroke
+// lands on the same frame. Exports are live bindings: read them after configure().
 
-export const FPS = 60;
-export const WIDTH = 1920;
-export const HEIGHT = 1080;
-export const BPM = 120;
-export const BEAT = 60 / BPM;
-export const OFF = 1e6; // time for segments a project doesn't have (never reached)
+import { resolveFormat } from './config.js';
 
+export let FPS = 60;
+export let WIDTH = 1920;
+export let HEIGHT = 1080;
+export let FORMAT = resolveFormat('landscape');
+export let LAYOUT = null;
 export let CONFIG = null;
 export let COMMAND = '';
 export let DURATION = 0;
 export let T = null;
 
+export const BPM = 120;
+export const BEAT = 60 / BPM;
+export const OFF = 1e6; // time for segments a project doesn't have (never reached)
+
 const r2 = (x) => Math.round(x * 1000) / 1000;
 const off2 = [OFF, OFF + 1];
+const off3 = [OFF, OFF + 1, OFF + 2];
+const off4 = [OFF, OFF + 1, OFF + 2, OFF + 3];
+const off8 = off4.concat(off4.map((x) => x + 4));
+
+// Screen-space layout for both formats. The browser mock is always laid out at
+// its capture size (1480×880) and scaled as a whole, so scene 2's handoff and
+// scene 3's camera can use the same numbers in 16:9 and 9:16.
+export function buildLayout(format) {
+  const W = format.width;
+  const H = format.height;
+  const compact = W < 1600;
+  const bScale = compact ? (W - 80) / 1480 : 1;
+  const browser = {
+    cx: W / 2,
+    cy: compact ? (H > 1400 ? 860 : 560) : 540,
+    scale: bScale,
+    w: 1480 * bScale,
+    h: 880 * bScale,
+  };
+  browser.top = browser.cy - 440 * bScale;
+  browser.pageTop = browser.top + 52 * bScale;
+  const plateScale = compact ? 0.96 : 1;
+  const plate = {
+    w: 960,
+    h: 930,
+    scale: plateScale,
+    x: (W - 960) / 2,
+    y: (H - 930 * plateScale) / 2,
+  };
+  const pins = compact
+    ? [
+        { key: 'designSystem', x: 40, y: 110, tx: W * 0.52, ty: 700 },
+        { key: 'pageLoad', x: 40, y: 280, tx: W * 0.32, ty: 840 },
+        { key: 'mobile', x: 40, y: 450, tx: W * 0.72, ty: 780 },
+      ]
+    : [
+        { key: 'designSystem', x: 70, y: 150, tx: 560, ty: 300 },
+        { key: 'pageLoad', x: 90, y: 780, tx: 560, ty: 720 },
+        { key: 'mobile', x: 1310, y: 120, tx: 1420, ty: 300 },
+      ];
+  const badges = compact
+    ? [
+        { icon: 'bolt', x: 40, y: 96 },
+        { icon: 'menu', x: 560, y: 96 },
+        { icon: 'eye', x: 40, y: 232 },
+        { icon: 'heart', x: 560, y: 232 },
+      ]
+    : [
+        { icon: 'bolt', x: 120, y: 250 },
+        { icon: 'menu', x: 1470, y: 205 },
+        { icon: 'eye', x: 100, y: 760 },
+        { icon: 'heart', x: 1440, y: 735 },
+      ];
+  return {
+    width: W,
+    height: H,
+    compact,
+    browser,
+    plate,
+    pins,
+    badges,
+    // browser pose used when scene 3 takes over from scene 2
+    restScale: compact ? 0.99 : 0.79,
+    cardWidth: compact ? 920 : 1220,
+    psi: compact ? { x: (W - 960) / 2, y: 1180, w: 960 } : null,
+  };
+}
+
+// Where scene 2's assembly must end so that its page matches scene 3's
+// opening browser frame (browser starts at scale 0.6, then pushes in).
+export function handoffPose(layout, siteWidth = 1480) {
+  const K = (layout.plate.w - 42) / siteWidth;
+  const scale = (0.6 * layout.browser.scale) / K;
+  const pageTop = layout.browser.cy - 388 * 0.6 * layout.browser.scale;
+  const centerY = layout.plate.y + layout.plate.h / 2;
+  const y = pageTop - (centerY + (16 - layout.plate.h / 2) * scale);
+  return { scale, y, rx: 10, ry: -16 };
+}
 
 /**
  * @param {object} config   project config (see promo.config.json)
@@ -25,6 +107,12 @@ const off2 = [OFF, OFF + 1];
 export function configure(config, sites = []) {
   CONFIG = config;
   COMMAND = config.prompt;
+  FORMAT = resolveFormat(config.format);
+  WIDTH = FORMAT.width;
+  HEIGHT = FORMAT.height;
+  FPS = FORMAT.fps || 60;
+  LAYOUT = buildLayout(FORMAT);
+  LAYOUT.handoff = handoffPose(LAYOUT, sites[0]?.width || 1480);
 
   // typing speed stays constant (~60 chars/s); a longer prompt shifts everything after it
   const typeDur = Math.min(2.2, Math.max(0.7, COMMAND.length / 60));
@@ -43,6 +131,18 @@ export function configure(config, sites = []) {
     exit: [2.95, 3.32].map(s1t),
   };
   s1.end = s1t(3.2);
+
+  if (config.mode === 'product') {
+    T = productTimeline({ s1 });
+    DURATION = T.p.end;
+    return { T, DURATION, LAYOUT };
+  }
+
+  if (config.mode === 'media') {
+    T = mediaTimeline(config, s1);
+    DURATION = T.m.end;
+    return { T, DURATION, LAYOUT };
+  }
 
   // scene 2: fixed choreography relative to the drop
   const D = s1.end;
@@ -121,9 +221,84 @@ export function configure(config, sites = []) {
   s3.end = r2(L + 1);
   s3.cursorOut = s3.extra[0]?.tab[0] ?? (psiOn ? s3.psi[0] : L);
 
-  T = { s1, s2, s3 };
+  T = { s1, s2, s3, p: null };
   DURATION = s3.end;
-  return { T, DURATION };
+  return { T, DURATION, LAYOUT };
+}
+
+// Product presentation: terminal → cinematic product hero → the real product
+// page in a browser (add to cart) → end titles. Shares the beat grid and the
+// scene-1 block with the store film.
+function productTimeline({ s1 }) {
+  const D = s1.end;
+  const p = {
+    start: D,
+    drop: D,
+    image: r2(D + 0.05),
+    title: r2(D + 0.45),
+    price: r2(D + 0.8),
+    rating: r2(D + 0.95),
+    specs: [0.15, 0.38, 0.61, 0.84].map((x) => r2(D + 1.2 + x)),
+    gallery: r2(D + 1.95),
+    heroOut: [r2(D + 2.45), r2(D + 2.8)],
+    pageIn: [r2(D + 2.75), r2(D + 3.2)],
+    scroll: [r2(D + 3.2), r2(D + 3.75)],
+    addClick: r2(D + 3.95),
+    cart: [r2(D + 4.0), r2(D + 4.4)],
+    closeClick: r2(D + 4.72),
+    cartOut: [r2(D + 4.74), r2(D + 5.02)],
+    out: [r2(D + 5.2), r2(D + 5.55)],
+  };
+  // land the lockup on the beat while the page is still leaving: no empty gap
+  const L = r2(D + Math.ceil((p.out[0] - D) / BEAT) * BEAT);
+  p.lockup = [L, r2(L + 1)];
+  p.end = r2(L + 1.4);
+
+  // scene 2 / 3 keep their shapes (audio and finishing layers read them)
+  const s2 = {
+    start: D, end: D, drop: D, tra: off3, headers: off3,
+    hero: OFF, heroImg: OFF, strip: OFF, cards: off4, badges: off4,
+    mega: off2, card: off2, impact: OFF, roll: off8, outro: off2,
+  };
+  const s3 = {
+    start: p.start, hit: p.pageIn[0], enter: off2, sweep: off2, glare: off2,
+    stickySweep: off2, scroll: p.scroll, cursorIn: OFF, pins: off3,
+    hover: OFF, quickClick: OFF, modal: off2, addClick: p.addClick,
+    modalOut: off2, cart: p.cart, closeClick: p.closeClick, cartOut: p.cartOut,
+    shopClick: OFF, nav: off2, scroll3: off2, filterClick: OFF, filter: off2,
+    extra: [], psi: off2, lockup: p.lockup, end: p.end, cursorOut: p.out[0],
+  };
+  return { s1, s2, s3, p };
+}
+
+// Media mode: a beat-cut montage from the user's own photos and clips, then
+// an end card. No site capture, no terminal.
+function mediaTimeline(config, s1) {
+  const items = config.media?.assets?.items || [];
+  const segs = [];
+  let t = 0.2;
+  for (const item of items) {
+    const dur = item.kind === 'video' ? Math.max(1.6, Math.min(3.4, (item.duration || 2.4) * 0.92)) : 2.2;
+    segs.push({ ...item, start: r2(t), end: r2(t + dur), dur });
+    t += dur;
+  }
+  const endStart = r2(items.length ? Math.max(t + 0.15, Math.ceil(t / BEAT) * BEAT) : 0.8);
+  const endCard = [endStart, r2(endStart + 2.6)];
+  const lockup = [endCard[0], r2(endCard[0] + 1)];
+  const m = { start: 0, intro: [0, 0.45], items: segs, endCard, lockup, end: endCard[1], flashes: [0.2, r2(endStart)] };
+
+  // shapes read by the finishing/audio layers
+  const s2 = {
+    start: 0, end: 0, drop: 0.2, tra: off3, headers: off3, hero: OFF, heroImg: OFF,
+    strip: OFF, cards: off4, badges: off4, mega: off2, card: off2, impact: OFF, roll: off8, outro: off2,
+  };
+  const s3 = {
+    start: 0, hit: 0.2, enter: off2, sweep: off2, glare: off2, stickySweep: off2, scroll: off2,
+    cursorIn: OFF, pins: off3, hover: OFF, quickClick: OFF, modal: off2, addClick: OFF, modalOut: off2,
+    cart: off2, closeClick: OFF, cartOut: off2, shopClick: OFF, nav: off2, scroll3: off2, filterClick: OFF,
+    filter: off2, extra: [], psi: off2, lockup, end: m.end, cursorOut: endStart,
+  };
+  return { s1, s2, s3, p: null, m };
 }
 
 // Deterministic keystroke times (seeded jitter) for the typing animation and

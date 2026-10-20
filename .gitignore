@@ -2,3 +2,6 @@ node_modules/
 out/
 work/
 .DS_Store
+social.local.json
+.env
+.env.*

@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 // Promo video generator — from a prompt + store URLs to a 60 fps motion-graphics video.
 //
-//   node cli.js new "Build the store like https://a.com, also https://b.com" [--name shop]
+//   node cli.js new "Build the store like https://a.com, also https://b.com" [--name shop] [--reels] [--product]
 //                                    → projects/<name>.json (edit copy/brand there)
+//   node cli.js import <folder>      → normalise photos/clips + music into a media project
 //   node cli.js all      [project]   capture (if needed) → audio → frames → mux → out/<name>.mp4
 //   node cli.js capture  [project]   grab design + interaction states → work/<name>/site<i>/
-//   node cli.js video    [project]   [--from 0 --to 8] [--blur 4] [--crf 14] [--workers 6]
+//   node cli.js video    [project]   [--from 0 --to 8] [--blur 4] [--crf 14] [--workers 6] [--format reels]
 //   node cli.js audio    [project]   synthesize the soundtrack → work/<name>/audio.wav
 //   node cli.js mux      [project]   merge video + audio (--audio track.wav to use your own)
 //   node cli.js stills   [project]   --t 1.2,3.4,6.9   PNG frames for review
 //   node cli.js preview  [project]   live loop in your browser
+//   node cli.js social   [project]   captions, thumbnails and a per-platform publish plan
+//   node cli.js publish  [project]   upload to YouTube / Instagram / Facebook / TikTok (--yes to post)
 //
 // [project] is a name in projects/ or a path to a .json config (default: promo.config.json).
 // `all` and `video` open a progress window (live frame, ETA, Stop); --no-window disables it.
@@ -20,13 +23,18 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { FPS, WIDTH, HEIGHT, configure } from './src/timeline.js';
 import * as timeline from './src/timeline.js';
-import { resolveConfig, configFromPrompt } from './src/config.js';
+import { DEFAULTS, resolveConfig, resolveFormat, configFromPrompt } from './src/config.js';
+import { deriveProjectCopy } from './src/site-data.js';
 import { renderVideo, renderStills } from './src/render/video.js';
 import { synthesize, toWav } from './src/audio/synth.js';
 import { run } from './src/render/ffmpeg.js';
 import { ROOT } from './src/render/browser.js';
 import { captureSite } from './src/capture/site.js';
-import { startMonitor } from './src/render/monitor.js';
+import { startMonitor, listenWithFallback } from './src/render/monitor.js';
+import { preflight } from './src/render/preflight.js';
+import { buildSocialKit, publishKit } from './src/social/index.js';
+import { importMedia } from './src/media/import.js';
+import { slug } from './src/config.js';
 
 const { positionals, values: o } = parseArgs({
   allowPositionals: true,
@@ -40,11 +48,26 @@ const { positionals, values: o } = parseArgs({
     from: { type: 'string' },
     to: { type: 'string' },
     crf: { type: 'string' },
-    preset: { type: 'string', default: 'slow' },
+    preset: { type: 'string', default: 'medium' },
     blur: { type: 'string' },
+    format: { type: 'string' },
     t: { type: 'string', default: '1,3.5,5,7.5,9.5,11,13,15' },
     port: { type: 'string', default: '5178' },
     window: { type: 'boolean', default: true },
+    force: { type: 'boolean', default: false },
+    recapture: { type: 'boolean', default: false },
+    reels: { type: 'boolean', default: false },
+    product: { type: 'boolean', default: false },
+    'product-url': { type: 'string' },
+    title: { type: 'string' },
+    subtitle: { type: 'string' },
+    cta: { type: 'string' },
+    url: { type: 'string' },
+    music: { type: 'string' },
+    platforms: { type: 'string' },
+    'video-url': { type: 'string' },
+    yes: { type: 'boolean', default: false },
+    render: { type: 'boolean', default: false },
   },
 });
 const cmd = positionals[0] || 'all';
@@ -55,29 +78,45 @@ async function newProject() {
   const text = positionals.slice(1).join(' ');
   if (!text) throw new Error('Usage: node cli.js new "your prompt with https://store-urls"');
   const raw = configFromPrompt(text, { name: o.name });
+  if (o.reels) raw.format = 'reels';
+  if (o.product) {
+    raw.mode = 'product';
+    raw.product = o['product-url'] ? { url: o['product-url'] } : {};
+  }
   const file = path.join(ROOT, 'projects', `${raw.name}.json`);
   await mkdir(path.dirname(file), { recursive: true });
+  if (!o.force) {
+    const exists = await stat(file).then(() => true, () => false);
+    if (exists) throw new Error(`${rel(file)} already exists — use --force to overwrite it`);
+  }
   await writeFile(file, JSON.stringify(raw, null, 2) + '\n');
   console.log(`✓ ${rel(file)}`);
   console.log(`  prompt: ${raw.prompt}`);
   raw.sites.forEach((s, i) => console.log(`  site ${i}: ${s.url}${i ? '' : '  (main store: full purchase flow)'}`));
+  console.log(`  format: ${raw.format || 'landscape'}${raw.mode ? ` · mode: ${raw.mode}` : ''}`);
   console.log(`\nEdit copy/brand in that file if you like (see promo.config.json for every option), then:\n  node cli.js all ${raw.name}`);
 }
 
 async function loadProject() {
   const arg = o.config || positionals[1];
   const file = !arg ? path.join(ROOT, 'promo.config.json') : arg.endsWith('.json') ? path.resolve(arg) : path.join(ROOT, 'projects', `${arg}.json`);
-  const config = resolveConfig(JSON.parse(await readFile(file, 'utf8')));
+  const raw = JSON.parse(await readFile(file, 'utf8'));
+  const config = resolveConfig(raw);
+  if (o.format) config.format = resolveFormat(o.format);
   const work = path.join(ROOT, 'work', config.name);
   await mkdir(work, { recursive: true });
-  return { file, config, work };
+  return { file, raw, config, work };
 }
 
-const P = cmd === 'new' ? null : await loadProject();
+const P = ['new', 'import'].includes(cmd) ? null : await loadProject();
+const FORMAT = P?.config.format?.name || 'landscape';
+const PROJECT_FORMAT = P ? resolveConfig(JSON.parse(await readFile(P.file, 'utf8'))).format.name : 'landscape';
 const WORK = P?.work;
-const VIDEO = WORK && path.join(WORK, 'video.mp4');
+const videoFile = (fmt) => (WORK ? path.join(WORK, fmt && fmt !== PROJECT_FORMAT ? `video-${fmt}.mp4` : 'video.mp4') : null);
+const VIDEO = P && videoFile(FORMAT);
 const AUDIO = WORK && path.join(WORK, 'audio.wav');
-const OUTFILE = P && path.resolve(ROOT, o.out || `out/${P.config.name}.mp4`);
+const OUTFILE = P && path.resolve(ROOT, o.out || `out/${P.config.name}${FORMAT === PROJECT_FORMAT ? '' : `-${FORMAT}`}.mp4`);
+const outForFormat = (fmt) => path.resolve(ROOT, `out/${P.config.name}${fmt === PROJECT_FORMAT ? '' : `-${fmt}`}.mp4`);
 
 async function readLayouts() {
   const sites = [];
@@ -91,10 +130,59 @@ async function readLayouts() {
   return sites;
 }
 
+// Captured sites supply the real brand and copy; anything set in the project wins.
+function applyDerivedCopy(P, sites) {
+  const copy = deriveProjectCopy(P.config, sites);
+  const raw = P.raw || {};
+  const cfg = P.config;
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const auto = (value, fallback) => value === undefined || (fallback !== undefined && same(value, fallback));
+
+  if (auto(raw.brand?.name, DEFAULTS.brand.name)) cfg.brand.name = copy.brand.name || DEFAULTS.brand.name;
+  if (auto(raw.brand?.watermark, DEFAULTS.brand.watermark)) cfg.brand.watermark = copy.brand.watermark || DEFAULTS.brand.watermark;
+  if (auto(raw.brand?.tabSuffix, DEFAULTS.brand.tabSuffix)) cfg.brand.tabSuffix = copy.brand.tabSuffix || DEFAULTS.brand.tabSuffix;
+
+  if (auto(raw.lockup?.title, DEFAULTS.lockup.title)) cfg.lockup.title = copy.lockup.title || DEFAULTS.lockup.title;
+  if (auto(raw.lockup?.tagline, DEFAULTS.lockup.tagline)) cfg.lockup.tagline = copy.lockup.tagline || DEFAULTS.lockup.tagline;
+
+  if (auto(raw.headline?.kicker, DEFAULTS.headline.kicker)) cfg.headline.kicker = copy.headline.kicker || DEFAULTS.headline.kicker;
+  if (auto(raw.headline?.lines, DEFAULTS.headline.lines)) cfg.headline.lines = copy.headline.lines?.length ? copy.headline.lines : DEFAULTS.headline.lines;
+
+  if (auto(raw.social?.caption, DEFAULTS.social.caption)) cfg.social.caption = copy.social.caption || DEFAULTS.social.caption;
+  if (auto(raw.social?.hashtags, DEFAULTS.social.hashtags)) cfg.social.hashtags = copy.social.hashtags || DEFAULTS.social.hashtags;
+  const ytTags = raw.social?.platforms?.youtube?.tags;
+  if (!ytTags || same(ytTags, DEFAULTS.social.platforms.youtube.tags)) {
+    cfg.social.platforms.youtube.tags = [cfg.brand.name, 'store', 'shopping', 'ecommerce'];
+  }
+
+  // the design-system pin is a vendor label by default: use the captured brand
+  if (auto(raw.pins?.designSystem?.title, DEFAULTS.pins.designSystem.title)) {
+    cfg.pins.designSystem.title = `${cfg.brand.name} Design System`;
+  }
+  if (auto(raw.pins?.designSystem?.text, DEFAULTS.pins.designSystem.text)) {
+    cfg.pins.designSystem.text = 'Layouts, typography & components';
+  }
+
+  if (auto(raw.terminal?.reply)) {
+    cfg.terminal.reply =
+      cfg.language === 'uk' || cfg.language === 'ua'
+        ? 'Зніму дизайн сайту й зберу магазин через MCP.'
+        : "I'll capture the site's design and build the store via MCP.";
+  }
+}
+
 // writes the resolved config for the browser and builds the timeline in Node
 async function prepare() {
+  if (P.config.mode === 'media') {
+    const manifest = JSON.parse(await readFile(path.join(WORK, 'media', 'manifest.json'), 'utf8'));
+    P.config.media.assets = manifest;
+    await writeFile(path.join(WORK, 'config.json'), JSON.stringify(P.config, null, 2));
+    configure(P.config, []);
+    return;
+  }
   const sites = await readLayouts();
   if (!sites) throw new Error(`Sites not captured yet — run: node cli.js capture ${P.config.name}`);
+  applyDerivedCopy(P, sites);
   P.config.sites.forEach((s, i) => (s.label ||= (sites[i].title || '').split(/\s[–|-]\s/)[0] || `Store ${i + 1}`));
   await writeFile(path.join(WORK, 'config.json'), JSON.stringify(P.config, null, 2));
   configure(P.config, sites);
@@ -103,7 +191,7 @@ async function prepare() {
 // ── progress window ────────────────────────────────────────────
 const monitor =
   P && ['all', 'video'].includes(cmd) && o.window
-    ? startMonitor({ title: P.config.lockup?.title || P.config.name, videoPath: OUTFILE })
+    ? await startMonitor({ title: P.config.lockup?.title || P.config.name, videoPath: OUTFILE })
     : null;
 let inVideo = false;
 if (monitor) {
@@ -124,35 +212,76 @@ const bar = (done, total, secs) => {
   process.stdout.write(`\r  [${'█'.repeat(Math.round(k * w)).padEnd(w, '░')}] ${done}/${total} frames · ${(done / secs).toFixed(1)} fps`);
 };
 
+const captureStamp = () => path.join(WORK, 'capture.json');
+async function captureIsCurrent() {
+  try {
+    const saved = JSON.parse(await readFile(captureStamp(), 'utf8'));
+    return (
+      saved.mode === P.config.mode &&
+      (saved.product || null) === (P.config.product?.url || null) &&
+      JSON.stringify(saved.sites) === JSON.stringify(P.config.sites.map((s) => s.url))
+    );
+  } catch {
+    return false;
+  }
+}
+
 // ── steps ──────────────────────────────────────────────────────
-async function capture() {
+async function capture({ force = o.recapture } = {}) {
+  preflight({ browser: true });
+  if (!force && (await captureIsCurrent())) {
+    console.log('✓ Captures are up to date (use --recapture to refresh)');
+    return;
+  }
   stage('capture');
   for (let i = 0; i < P.config.sites.length; i++) {
     const { url } = P.config.sites[i];
     console.log(`▶ Capturing ${i ? 'extra' : 'main'} store (headless): ${url}`);
-    const l = await captureSite({ url, outDir: path.join(WORK, `site${i}`), light: i > 0 });
-    console.log(`✓ site${i} · ${l.width}x${l.height}` + (i ? '' : ` · quick view: ${!!l.quickview} · side cart: ${!!l.sidecart} · shop: ${!!l.shop} · filter: ${!!l.shop?.filteredHeight}`));
+    const l = await captureSite({
+      url,
+      outDir: path.join(WORK, `site${i}`),
+      light: i > 0,
+      product: i === 0 && P.config.mode === 'product',
+      productUrl: P.config.product?.url,
+    });
+    console.log(
+      `✓ site${i} · ${l.width}x${l.height}` +
+        (i ? '' : ` · quick view: ${!!l.quickview} · side cart: ${!!l.sidecart} · shop: ${!!l.shop} · filter: ${!!l.shop?.filteredHeight}`) +
+        (l.product ? ` · product: ${l.product.title}` : ''),
+    );
   }
+  await writeFile(captureStamp(), JSON.stringify({ sites: P.config.sites.map((s) => s.url), mode: P.config.mode, product: P.config.product?.url || null, at: new Date().toISOString() }, null, 2));
 }
 
 async function audio() {
   stage('audio');
   await prepare();
-  console.log('▶ Synthesizing soundtrack…');
-  await writeFile(AUDIO, toWav(synthesize()));
+  const mediaTrack = P.config.media?.audio ? path.join(WORK, 'media', P.config.media.audio) : null;
+  const own = mediaTrack || (P.config.audio?.track ? path.resolve(P.config.audio.track) : null);
+  if (own) {
+    preflight({ ffmpeg: true });
+    await stat(own);
+    console.log(`▶ Preparing soundtrack from ${rel(own)}…`);
+    await run(['-stream_loop', '-1', '-i', own, '-t', String(timeline.DURATION), '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', AUDIO]).done;
+  } else {
+    console.log('▶ Synthesizing soundtrack…');
+    await writeFile(AUDIO, toWav(synthesize()));
+  }
   console.log(`✓ ${rel(AUDIO)}`);
 }
 
 async function video() {
   await prepare();
+  preflight({ ffmpeg: true, browser: true });
   stage('video');
-  const blur = +(o.blur ?? P.config.render?.blur ?? 4);
-  console.log(`▶ Rendering ${WIDTH}x${HEIGHT} @ ${FPS}fps, ${timeline.DURATION}s, motion blur ×${blur} (headless Chromium)…`);
+  const blur = o.blur != null ? +o.blur : P.config.render?.blur ?? 4;
+  const frameFormat = P.config.render?.frameFormat === 'png' ? 'png' : 'jpeg';
+  console.log(`▶ Rendering ${WIDTH}x${HEIGHT} @ ${FPS}fps, ${timeline.DURATION}s, motion blur ×${blur}, ${frameFormat} frames (headless Chromium)…`);
   inVideo = true;
   const r = await renderVideo({
     out: VIDEO, fps: FPS, width: WIDTH, height: HEIGHT, project: P.config.name,
     from: +(o.from ?? 0), to: +(o.to ?? timeline.DURATION), workers: o.workers && +o.workers,
-    crf: +(o.crf ?? P.config.render?.crf ?? 14), preset: o.preset, blur, onProgress: bar, monitor,
+    crf: +(o.crf ?? P.config.render?.crf ?? 18), preset: o.preset, blur, frameFormat, jpegQuality: P.config.render?.jpegQuality ?? 95, onProgress: bar, monitor,
   });
   inVideo = false;
   if (r.stopped) {
@@ -166,9 +295,12 @@ async function video() {
 
 async function mux() {
   await prepare();
-  const own = o.audio || P.config.audio?.track;
-  const track = own ? path.resolve(own) : AUDIO;
+  preflight({ ffmpeg: true });
+  // audio() already looped/trimmed the project's own track (audio.track or
+  // media music) into AUDIO; only an explicit --audio bypasses it
+  const track = o.audio ? path.resolve(o.audio) : AUDIO;
   await stat(track);
+  await stat(VIDEO);
   const dur = +(o.to ?? timeline.DURATION) - +(o.from ?? 0);
   // two-pass EBU R128 loudness normalisation → -14 LUFS, true peak -1 dBTP (streaming/social standard)
   const target = 'I=-14:TP=-1:LRA=11';
@@ -194,39 +326,81 @@ async function mux() {
 
 async function stills() {
   await prepare();
-  const dir = path.join(WORK, 'stills');
+  preflight({ browser: true });
+  const dir = path.join(WORK, `stills${FORMAT === PROJECT_FORMAT ? '' : `-${FORMAT}`}`);
   await mkdir(dir, { recursive: true });
-  const files = await renderStills({ times: o.t.split(',').map(Number), width: WIDTH, height: HEIGHT, outDir: dir, project: P.config.name });
+  const times = o.t.split(',').map(Number).filter((t) => Number.isFinite(t) && t >= 0);
+  const bad = o.t.split(',').map(Number).filter((t) => !Number.isFinite(t));
+  if (bad.length) throw new Error(`stills: bad --t values: ${bad.join(', ')}`);
+  const inRange = times.filter((t) => t <= timeline.DURATION);
+  if (!inRange.length) throw new Error(`stills: all times are after the ${timeline.DURATION}s duration`);
+  const files = await renderStills({ times: inRange, width: WIDTH, height: HEIGHT, outDir: dir, project: P.config.name });
   files.forEach((f) => console.log('✓', rel(f)));
+  if (inRange.length < times.length) console.log(`  (skipped ${times.length - inRange.length} times after ${timeline.DURATION}s)`);
 }
 
 async function preview() {
   await prepare();
-  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
-  http
-    .createServer(async (req, res) => {
-      const file = path.join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname));
-      try {
-        if (!file.startsWith(ROOT)) throw new Error();
-        res.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream' });
-        res.end(await readFile(file));
-      } catch {
-        res.writeHead(404).end();
-      }
-    })
-    .listen(+o.port, () => {
-      const q = `project=${P.config.name}`;
-      console.log(`▶ Live preview:  http://localhost:${o.port}/src/scenes/index.html?${q}&play`);
-      console.log(`  Freeze frame:  http://localhost:${o.port}/src/scenes/index.html?${q}&t=5.8`);
-    });
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.mp4': 'video/mp4' };
+  const server = http.createServer(async (req, res) => {
+    const file = path.join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    const inside = !path.relative(ROOT, file).startsWith('..') && !path.isAbsolute(path.relative(ROOT, file));
+    try {
+      if (!inside) throw new Error('outside');
+      const body = await readFile(file);
+      res.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream' });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  const url = await listenWithFallback(server, +o.port);
+  const q = `project=${encodeURIComponent(P.config.name)}`;
+  console.log(`▶ Live preview:  ${url}src/scenes/index.html?${q}&play`);
+  console.log(`  Freeze frame:  ${url}src/scenes/index.html?${q}&t=5.8`);
 }
 
-const hasAssets = async () => !!(await readLayouts());
+async function importCommand() {
+  preflight({ ffmpeg: true });
+  const dir = positionals[1];
+  if (!dir) throw new Error('Usage: node cli.js import <folder> [--name my-brand] [--format reels] [--title "…"] [--subtitle "…"] [--music track.mp3]');
+  const name = o.name || path.basename(path.resolve(dir));
+  const work = path.join(ROOT, 'work', slug(name));
+  const r = await importMedia({
+    dir: path.resolve(dir), workDir: work, name,
+    format: o.format || 'reels', title: o.title, subtitle: o.subtitle, cta: o.cta, url: o.url,
+    music: o.music ? path.resolve(o.music) : null, force: o.force,
+  });
+  console.log(`✓ media → ${rel(path.join(work, 'media'))} · ${r.images} image(s), ${r.videos} clip(s)${r.audio ? ` · ${r.audio}` : ''}`);
+  console.log(`  project: ${rel(r.projectFile)}`);
+  console.log(`\nNext:\n  node cli.js all ${slug(name)}`);
+}
+
+async function social() {
+  await prepare();
+  preflight({ ffmpeg: true });
+  await buildSocialKit({ config: P.config, work: WORK, outDir: path.join(ROOT, 'out', 'social', P.config.name), formats: { [PROJECT_FORMAT]: outForFormat(PROJECT_FORMAT), ...(FORMAT !== PROJECT_FORMAT ? { [FORMAT]: outForFormat(FORMAT) } : {}) }, projectFormat: PROJECT_FORMAT, render: o.render, videoForFormat: outForFormat, project: P.config.name });
+}
+
+async function publish() {
+  await prepare();
+  await publishKit({
+    config: P.config,
+    outDir: path.join(ROOT, 'out', 'social', P.config.name),
+    platforms: o.platforms ? o.platforms.split(',').map((s) => s.trim()).filter(Boolean) : null,
+    videoUrl: o['video-url'],
+    dryRun: !o.yes,
+    force: o.force,
+  });
+}
+
+// ── run ────────────────────────────────────────────────────────
 const steps = {
   new: newProject,
-  capture, video, audio, mux, stills, preview,
+  import: importCommand,
+  capture, video, audio, mux, stills, preview, social, publish,
   all: async () => {
-    if (!(await hasAssets())) await capture();
+    if (P.config.mode !== 'media' && (!(await hasAssets()) || !(await captureIsCurrent()))) await capture();
     await audio();
     if (!(await video())) return false;
     await mux();
@@ -237,11 +411,12 @@ if (!steps[cmd]) {
   console.error(`Unknown command "${cmd}". Use: ${Object.keys(steps).join(' | ')}`);
   process.exit(1);
 }
+const hasAssets = async () => !!(await readLayouts());
 
 try {
   const ok = await steps[cmd]();
   if (monitor) {
-    monitor.finish({ video: ok !== false && cmd === 'all' });
+    monitor.finish({ video: ok !== false && ['all', 'video'].includes(cmd) && cmd === 'all' });
     if (ok !== false && cmd === 'all') console.log('✓ Video is playing in the progress window — close the tab when done');
     await monitor.waitClosed();
   }

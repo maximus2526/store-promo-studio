@@ -14,7 +14,54 @@ const COPY = {
   },
 };
 
+// Output sizes. `reels` is the vertical 9:16 cut used by Reels, TikTok,
+// Shorts and Stories; `landscape` is the original 16:9 master.
+export const FORMATS = {
+  landscape: { name: 'landscape', width: 1920, height: 1080, ratio: '16:9' },
+  reels: { name: 'reels', width: 1080, height: 1920, ratio: '9:16' },
+};
+
+export function resolveFormat(value) {
+  if (value == null) return { ...FORMATS.landscape };
+  if (typeof value === 'string') {
+    const f = FORMATS[value];
+    if (!f) throw new Error(`config: unknown format "${value}" (use: ${Object.keys(FORMATS).join(' | ')})`);
+    return { ...f };
+  }
+  if (typeof value === 'object' && value.width > 0 && value.height > 0) {
+    const width = Math.round(value.width);
+    const height = Math.round(value.height);
+    const base = height > width ? FORMATS.reels : FORMATS.landscape;
+    return { ...base, name: value.name || base.name, width, height };
+  }
+  throw new Error('config: "format" must be "landscape", "reels" or { width, height }');
+}
+
+export const SOCIAL_DEFAULTS = {
+  enabled: true,
+  caption: null,
+  hashtags: '#Woodmart #WooCommerce #WordPress #WebDesign #Ecommerce',
+  links: '',
+  thumbnailAt: 1.5,
+  platforms: {
+    youtube: {
+      enabled: true,
+      title: null,
+      description: null,
+      tags: ['Woodmart', 'WooCommerce', 'WordPress', 'web design', 'ecommerce'],
+      categoryId: '22',
+      privacy: 'public',
+      madeForKids: false,
+    },
+    instagram: { enabled: true, shareToFeed: true, videoUrl: null },
+    facebook: { enabled: true, privacy: 'public' },
+    tiktok: { enabled: true, privacy: 'SELF_ONLY', disableComment: false, disableDuet: false, disableStitch: false },
+  },
+};
+
 export const DEFAULTS = {
+  mode: 'store', // store | product | media
+  format: 'landscape',
   brand: { name: 'Woodmart', watermark: 'WOODMART', tabSuffix: 'Woodmart' },
   terminal: {
     server: 'woodmart',
@@ -35,8 +82,11 @@ export const DEFAULTS = {
   },
   pagespeed: { enabled: true, scores: [100, 100, 100, 100] },
   lockup: { title: 'MCP Woodmart', tagline: 'Your complete WooCommerce store — built by AI.' },
+  product: {},
+  media: { title: null, subtitle: null, cta: 'Shop now', url: null, audio: null, images: [], videos: [] },
   audio: { track: null },
-  render: { blur: 4, crf: 14 },
+  render: { blur: 4, crf: 18, frameFormat: 'jpeg', jpegQuality: 95 },
+  social: SOCIAL_DEFAULTS,
 };
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
@@ -47,20 +97,45 @@ function merge(base, over) {
   return out;
 }
 
-export const slug = (s) =>
-  String(s)
+const PUBLIC_SUFFIX = /\.(co\.uk|com\.ua|co\.nz|co\.za|com\.au|com\.br|co\.jp|myshopify\.com|tastewp\.com|wordpress\.com|wixsite\.com|webflow\.io|com|net|org|io|shop|store|site|online|dev|app|ai|me|us|uk|de|fr|es|it|pl|ua|by|kz|ro|cz|nl|se|no|fi|dk|ca|au|nz|in|jp|br|mx|ch|at|be|pt|gr|tr|il|ae|za|edu|gov)$/i;
+
+export function slug(input) {
+  let host = String(input ?? '').trim();
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(host) ? host : `https://${host}`);
+    host = u.hostname;
+  } catch {
+    host = host.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split('/')[0];
+  }
+  host = host.replace(/^www\./i, '').replace(/(^|\.)s\d+-/i, '$1');
+  const words = host
     .toLowerCase()
-    .replace(/^https?:\/\//, '')
-    .replace(/\.(s\d+-)?tastewp\.com.*$|(\.[a-z]{2,})?\.[a-z]{2,}(\/.*)?$/, '')
+    .replace(PUBLIC_SUFFIX, '')
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || 'promo';
+    .replace(/^-|-$/g, '');
+  return words.slice(0, 60).replace(/-$/g, '') || 'promo';
+}
 
 export function resolveConfig(raw) {
-  if (!raw?.prompt) throw new Error('config: "prompt" is required');
-  if (!raw.sites?.length || !raw.sites[0].url) throw new Error('config: "sites" needs at least one { "url": … }');
+  const mode = raw?.mode === 'product' ? 'product' : raw?.mode === 'media' ? 'media' : 'store';
+  const prompt = raw?.prompt || (mode === 'media' ? raw?.media?.title : null);
+  if (!prompt) throw new Error('config: "prompt" is required');
+  if (mode !== 'media' && (!raw.sites?.length || !raw.sites[0].url)) throw new Error('config: "sites" needs at least one { "url": … }');
   const cfg = merge(DEFAULTS, raw);
-  cfg.name = slug(raw.name || raw.sites[0].url);
-  const lang = raw.language || (isUk(raw.prompt) ? 'uk' : 'en');
+  cfg.prompt = prompt;
+  cfg.name = slug(raw.name || raw.media?.title || raw.sites?.[0]?.url);
+  cfg.mode = mode;
+  cfg.format = resolveFormat(raw.format);
+  cfg.social = merge(SOCIAL_DEFAULTS, raw.social || {});
+  cfg.social.enabled = cfg.social.enabled !== false;
+  if (mode === 'media') {
+    cfg.sites ||= [];
+    cfg.lockup = merge(cfg.lockup, {
+      title: raw.lockup?.title || raw.media?.title || cfg.name,
+      tagline: raw.lockup?.tagline || raw.media?.subtitle || cfg.lockup.tagline,
+    });
+  }
+  const lang = raw.language || (isUk(prompt) ? 'uk' : 'en');
   const copy = COPY[lang] || COPY.en;
   cfg.language = lang;
   cfg.terminal = {

@@ -1,6 +1,6 @@
 // Scene 2 (3.2–7.2s): beat drop, the captured site's design system
 // assembling in 3D from real crops (header, hero, products, mega menu).
-import { T, CONFIG, beats } from '../timeline.js';
+import { T, CONFIG, LAYOUT, beats } from '../timeline.js';
 import { el, css, show, prog, ease, lerp, spring, decay, hits, rng, $, $$ } from './lib.js';
 
 const ICONS = {
@@ -11,36 +11,19 @@ const ICONS = {
 };
 
 // up to four feature badges around the assembly (labels come from the config)
-const BADGE_SLOTS = [
-  { icon: 'bolt', x: 120, y: 250 },
-  { icon: 'menu', x: 1470, y: 205 },
-  { icon: 'eye', x: 100, y: 760 },
-  { icon: 'heart', x: 1440, y: 735 },
-];
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
-const PLATE = { w: 960, h: 930, pad: 21 };
-
-// Pose shared with scene 3's opening frame: page scale 0.6, same tilt.
-export const HANDOFF_POSE = { scale: 0.6, rx: 10, ry: -16 };
-// Rig transform that puts the page top/scale where the scene-3 browser page starts
-// (browser 1480×880 centred, page begins 52px under its top edge).
-const HANDOFF = (K) => {
-  const rigScale = HANDOFF_POSE.scale / K;
-  const browserPageTop = 540 + (-440 + 52) * HANDOFF_POSE.scale;
-  const rigPageTop = 540 + (16 - PLATE.h / 2) * rigScale;
-  return { scale: rigScale, y: browserPageTop - rigPageTop, rx: HANDOFF_POSE.rx, ry: HANDOFF_POSE.ry };
-};
 
 const SKELETON = (dark, label) =>
   `<div class="hd ${dark ? 'hd-b' : 'hd-a'}"><b class="logo serif">${esc(label)}<i>.</i></b><nav><span class="on">Shop</span><span>Plants</span><span>Pots</span><span>Story</span><span>Care</span></nav><div class="ic"><i></i><i></i><i></i></div></div>`;
 
 export function build(stage, site) {
+  const PLATE = { w: LAYOUT.plate.w, h: LAYOUT.plate.h, pad: 21 };
   const K = (PLATE.w - PLATE.pad * 2) / site.width; // page → plate scale
   const img = (name) => `url(${site.base}${name}.png)`;
   const label = site.label || 'Store';
   const brand = CONFIG.brand?.name || '';
-  const BADGES = (CONFIG.features || []).slice(0, 4).map((l, i) => ({ ...BADGE_SLOTS[i], label: l }));
+  const BADGES = (CONFIG.features || []).slice(0, 4).map((l, i) => ({ ...LAYOUT.badges[i], label: l }));
   const words = CONFIG.marquee?.length ? CONFIG.marquee : (CONFIG.features || []).map((f) => f.toUpperCase());
   const half = Math.ceil(words.length / 2);
   const mrow = (w) => `${w.join(' · ')} · `.repeat(Math.max(2, Math.ceil(12 / Math.max(1, w.length))));
@@ -91,7 +74,7 @@ export function build(stage, site) {
   // 3D assembly built from the captured site
   const world = el('div', 's2-world', null, shaker);
   const rig = el('div', 's2-rig', null, world);
-  css(rig, { width: `${PLATE.w}px`, height: `${PLATE.h}px`, left: `${(1920 - PLATE.w) / 2}px`, top: `${(1080 - PLATE.h) / 2}px` });
+  css(rig, { width: `${PLATE.w}px`, height: `${PLATE.h}px`, left: `${LAYOUT.plate.x}px`, top: `${LAYOUT.plate.y}px` });
   const plate = el('div', 'asm-plate', '<div class="grid"></div>', rig);
   const slotLabel = el('div', 'asm-slotlabel', '', rig);
 
@@ -201,9 +184,9 @@ export function build(stage, site) {
       const orbit = ease.inOutSine(prog(t, s.drop, s.outro[0]));
       const beat = hits(t, beats(s.drop + 0.5, s.end).filter((b) => b < s.card[0] || b > s.card[1] - 0.2), 9) * 0.008;
       const out = ease.inOutCubic(prog(t, ...s.outro));
-      const H = HANDOFF(K);
+      const H = LAYOUT.handoff;
       const rot = [lerp(22, 8, orbit), lerp(-26, 8, orbit), lerp(-3, 0, orbit)];
-      const sc = (0.8 + beat) * (1 + 0.04 * ease.outCubic(prog(t, s.drop, s.drop + 0.8)));
+      const sc = (0.8 * LAYOUT.plate.scale + beat) * (1 + 0.04 * ease.outCubic(prog(t, s.drop, s.drop + 0.8)));
       css(rig, {
         transform: `translateY(${lerp(0, H.y, out)}px) rotateX(${lerp(rot[0], H.rx, out)}deg) rotateY(${lerp(rot[1], H.ry, out)}deg) rotateZ(${lerp(rot[2], 0, out)}deg) scale(${lerp(sc, H.scale, out)})`,
       });

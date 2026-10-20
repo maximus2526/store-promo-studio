@@ -1,0 +1,21 @@
+services:
+  studio:
+    build: .
+    image: store-promo-studio
+    working_dir: /app
+    ipc: host
+    shm_size: 1gb
+    cpus: 4
+    mem_limit: 5g
+    environment:
+      PLAYWRIGHT_NO_SANDBOX: "1"
+      HOME: /tmp
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+      - ./work:/app/work
+      - ./out:/app/out
+    command: ["npm", "test"]
+
+volumes:
+  node_modules:

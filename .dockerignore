@@ -1,0 +1,8 @@
+node_modules
+work
+out
+.git
+.DS_Store
+social.local.json
+.env
+.env.*
