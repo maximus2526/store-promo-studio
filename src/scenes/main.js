@@ -2,7 +2,7 @@
 // layers and exposes window.__seek(t) for the headless renderer.
 //   ?project=<name>  which work/<name>/ to load (required)
 //   ?play            loop in real time      ?t=3.2  freeze on a frame
-//   ?preset= ?style= ?music= ?motion=   try another look without editing the project
+//   ?preset= ?style= ?music= ?motion= ?transition= ?textFx=   try another look without editing the project
 import { WIDTH, HEIGHT, configure } from '../timeline.js';
 import { styleVars, fontsFor } from '../presets/index.js';
 import * as timeline from '../timeline.js';
@@ -73,7 +73,7 @@ async function loadFonts() {
 
 // look overrides from the URL (used by `node cli.js presets --preview`)
 function applyOverrides(config) {
-  for (const k of ['preset', 'style', 'music', 'motion']) if (params.get(k)) config[k] = params.get(k);
+  for (const k of ['preset', 'style', 'music', 'motion', 'transition', 'textFx']) if (params.get(k)) config[k] = params.get(k);
   return config;
 }
 

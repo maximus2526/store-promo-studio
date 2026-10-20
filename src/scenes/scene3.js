@@ -2,7 +2,8 @@
 // session: scroll → hover → quick view → add to cart → side cart → "Shop" →
 // shop page → AJAX filter → extra stores in new tabs → PageSpeed → titles.
 // Every segment is optional: timeline.js only schedules what the capture found.
-import { T, CONFIG, LAYOUT, WIDTH, HEIGHT, OFF } from '../timeline.js';
+import { T, CONFIG, LAYOUT, WIDTH, HEIGHT, OFF, PRESETS } from '../timeline.js';
+import { prepare as prepareText, animate as animateText } from './textfx.js';
 import { el, css, show, prog, ease, lerp, spring, path, $ } from './lib.js';
 
 const CURSOR =
@@ -161,6 +162,8 @@ export function build(stage, site) {
     `<div class="lk"><b>${esc(CONFIG.lockup?.title)}</b><span>${esc(CONFIG.lockup?.tagline)}</span></div>`,
     root,
   );
+  const LFX = PRESETS.textFx?.name || 'rise';
+  const lockTitle = lockup.querySelector('b') && prepareText(lockup.querySelector('b'), LFX);
 
   let keys = null;
   function cursorKeys() {
@@ -333,6 +336,7 @@ export function build(stage, site) {
 
       const lk = ease.outQuart(prog(t, ...s.lockup));
       css(lockup, { opacity: String(ease.inOutSine(prog(t, s.lockup[0], s.lockup[0] + 0.3))), transform: `translateY(${(1 - lk) * 40}px)` });
+      if (lockTitle && LFX !== 'rise') animateText(lockTitle, LFX === 'typewriter' ? prog(t, s.lockup[0] + 0.05, s.lockup[0] + 0.55) : lk, 0, LFX, t);
     },
   };
 }

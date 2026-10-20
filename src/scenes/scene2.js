@@ -3,6 +3,7 @@
 import { T, CONFIG, LAYOUT, PRESETS, beats } from '../timeline.js';
 import { el, css, show, prog, ease, lerp, spring, decay, hits, rng, $, $$ } from './lib.js';
 import { featureIcon } from '../presets/icons.js';
+import { prepare as prepareText, animate as animateText } from './textfx.js';
 
 // up to four feature badges around the assembly (labels come from the config)
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -135,7 +136,8 @@ export function build(stage, site) {
      <div class="stars">${head.stars === false ? '' : '★★★★★'}</div>`,
     cardWrap,
   );
-  const cardLines = $$(card, '.l span');
+  const FX = PRESETS.textFx?.name || 'rise';
+  const cardLines = $$(card, '.l span').map((sp) => prepareText(sp, FX));
   const stars = $(card, '.stars');
   const streak = $(card, '.streak');
 
@@ -247,8 +249,9 @@ export function build(stage, site) {
         transform: `translate3d(${(1 - cin) * 1400 - cout * 1500}px,0,${(1 - cin) * -450}px) rotateY(${(1 - cin) * -45 + drift * 5 + cout * 35}deg) rotateX(${3 - drift * 3}deg) scale(${1 + drift * 0.035})`,
       });
       cardLines.forEach((sp, i) => {
-        const k = ease.outQuart(prog(t, c0 + 0.12 + i * 0.1, c0 + 0.6 + i * 0.1));
-        css(sp, { transform: `translateY(${(1 - k) * 110}%)` });
+        // typewriter types line after line; the others ease in with a small stagger
+        const k = FX === 'typewriter' ? prog(t, c0 + 0.1 + i * 0.32, c0 + 0.4 + i * 0.32) : ease.outQuart(prog(t, c0 + 0.12 + i * 0.1, c0 + 0.6 + i * 0.1));
+        animateText(sp, k, i, FX, t);
       });
       css(stars, { opacity: String(prog(t, c0 + 0.35, c0 + 0.55)), letterSpacing: `${lerp(0.6, 0.18, ease.outCubic(prog(t, c0 + 0.35, c0 + 0.8)))}em` });
       css(streak, { transform: `translateX(${lerp(-120, 220, ease.inOutCubic(prog(t, c0 + 0.15, c0 + 0.85)))}%) skewX(-20deg)` });

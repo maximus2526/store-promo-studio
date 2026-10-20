@@ -496,3 +496,75 @@ svg { display: block; }
   opacity: 1;
   background: radial-gradient(45% 55% at 50% -5%, rgba(var(--accent2-rgb),.30), transparent 70%), radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.55));
 }
+
+/* ───────── more background treatments ───────── */
+#stage.bg-stars .s2-bg::after, #stage.bg-stars .s3-bg::after {
+  opacity: calc(.55 + sin(var(--t, 0) * 2.1rad) * .15); background-size: 180px 180px, 260px 260px, 340px 340px;
+  background-image:
+    radial-gradient(1.6px 1.6px at 20px 30px, rgba(var(--accent-rgb),.9), transparent),
+    radial-gradient(1.4px 1.4px at 120px 80px, rgba(var(--accent2-rgb),.8), transparent),
+    radial-gradient(1.2px 1.2px at 60px 200px, rgba(255,255,255,.7), transparent);
+  background-position: 0 calc(var(--t, 0) * 6px), 0 calc(var(--t, 0) * 10px), 0 calc(var(--t, 0) * 14px);
+}
+#stage.bg-rays .s2-bg::after, #stage.bg-rays .s3-bg::after {
+  opacity: .5; inset: -50%;
+  background: repeating-conic-gradient(from calc(var(--t, 0) * 6deg) at 50% 50%, rgba(var(--accent-rgb),.10) 0deg 6deg, transparent 6deg 18deg);
+  -webkit-mask-image: radial-gradient(circle at center, #000 10%, transparent 55%);
+}
+#stage.bg-hex .s2-bg::after, #stage.bg-hex .s3-bg::after {
+  opacity: .55; background-size: 56px 97px;
+  background-image:
+    linear-gradient(30deg, rgba(var(--accent-rgb),.10) 12%, transparent 12.5%, transparent 87%, rgba(var(--accent-rgb),.10) 87.5%),
+    linear-gradient(150deg, rgba(var(--accent-rgb),.10) 12%, transparent 12.5%, transparent 87%, rgba(var(--accent-rgb),.10) 87.5%),
+    linear-gradient(90deg, rgba(var(--accent-rgb),.06) 2%, transparent 2.5%, transparent 97.5%, rgba(var(--accent-rgb),.06) 98%);
+  -webkit-mask-image: linear-gradient(105deg, transparent calc(var(--t, 0) * 12% - 60%), #000 calc(var(--t, 0) * 12% - 20%), transparent calc(var(--t, 0) * 12% + 20%));
+}
+#stage.bg-waves .s2-bg::after, #stage.bg-waves .s3-bg::after {
+  opacity: .45;
+  background: repeating-radial-gradient(circle at 50% 50%, rgba(var(--accent-rgb),.12) 0 2px, transparent 2px calc(48px + mod(var(--t, 0) * 30, 48) * 1px));
+  -webkit-mask-image: radial-gradient(circle at center, #000 20%, transparent 70%);
+}
+#stage.bg-scanlines .s2-bg::after, #stage.bg-scanlines .s3-bg::after {
+  opacity: .6; background-size: auto;
+  background:
+    linear-gradient(180deg, transparent calc(mod(var(--t, 0) * 25, 120) * 1% - 20%), rgba(var(--accent-rgb),.10) calc(mod(var(--t, 0) * 25, 120) * 1% - 10%), transparent calc(mod(var(--t, 0) * 25, 120) * 1%)),
+    repeating-linear-gradient(0deg, rgba(255,255,255,.035) 0 1px, transparent 1px 4px);
+}
+#stage.bg-noise .s2-bg::after, #stage.bg-noise .s3-bg::after {
+  opacity: .7; filter: blur(40px);
+  background:
+    radial-gradient(35% 30% at calc(30% + sin(var(--t, 0) * 0.8rad) * 15%) calc(40% + cos(var(--t, 0) * 0.7rad) * 12%), rgba(var(--accent-rgb),.25), transparent 70%),
+    radial-gradient(30% 30% at calc(70% + cos(var(--t, 0) * 0.9rad) * 12%) calc(60% + sin(var(--t, 0) * 0.6rad) * 15%), rgba(var(--accent2-rgb),.2), transparent 70%),
+    radial-gradient(25% 25% at calc(50% + sin(var(--t, 0) * 1.1rad) * 20%) calc(20% + cos(var(--t, 0) * 1.3rad) * 10%), rgba(255,255,255,.06), transparent 70%);
+}
+
+/* ───────── motion overlays (retro / dreamy / cinematic) ───────── */
+.fx-scan { position: absolute; inset: 0; z-index: 53; pointer-events: none; opacity: 0; mix-blend-mode: overlay;
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,.35) 0 1px, transparent 1px 3px); }
+.fx-scan::after { content: ''; position: absolute; left: 0; right: 0; height: 18%; top: var(--roll, 0%);
+  background: linear-gradient(180deg, transparent, rgba(255,255,255,.08), transparent); }
+.fx-leak { position: absolute; inset: -10%; z-index: 48; pointer-events: none; opacity: 0; mix-blend-mode: screen;
+  background:
+    radial-gradient(35% 45% at var(--lx, 10%) var(--ly, 20%), rgba(var(--accent2-rgb),.55), transparent 70%),
+    radial-gradient(30% 35% at calc(100% - var(--lx, 10%)) calc(100% - var(--ly, 20%)), rgba(255,140,60,.35), transparent 70%); filter: blur(30px); }
+.fx-glow { position: absolute; inset: 0; z-index: 48; pointer-events: none; opacity: 0; mix-blend-mode: screen;
+  background: radial-gradient(ellipse at 50% 45%, rgba(255,255,255,.14), transparent 60%); }
+
+/* ───────── transitions ───────── */
+.tx-wipe { position: absolute; top: -30%; bottom: -30%; width: 160%; left: 0; z-index: 54; pointer-events: none; opacity: 0;
+  background: linear-gradient(90deg, var(--accent), var(--accent2)); transform: translateX(-140%) skewX(-18deg); }
+.tx-iris { position: absolute; inset: 0; z-index: 54; pointer-events: none; opacity: 0; }
+.tx-burn { position: absolute; inset: -20%; z-index: 54; pointer-events: none; opacity: 0; mix-blend-mode: screen; filter: blur(24px);
+  background: radial-gradient(40% 60% at var(--bx, 0%) 50%, rgba(255,190,90,.95), rgba(255,90,40,.6) 40%, transparent 70%); }
+.tx-slices { position: absolute; inset: 0; z-index: 54; pointer-events: none; display: flex; flex-direction: column; }
+.tx-slices i { flex: 1; transform: translateX(-101%); }
+.tx-slices i:nth-child(3n+1) { background: var(--accent); }
+.tx-slices i:nth-child(3n+2) { background: var(--ink); }
+.tx-slices i:nth-child(3n) { background: var(--accent2); }
+.tx-glitch { position: absolute; inset: 0; z-index: 54; pointer-events: none; opacity: 0; }
+.tx-glitch i { position: absolute; left: 0; right: 0; mix-blend-mode: difference; }
+
+/* ───────── text animation helpers ───────── */
+.s2-card .l span .ch, .s3-lockup b .ch { display: inline-block; white-space: pre; }
+.s2-card .l2 span .ch { background: inherit; -webkit-background-clip: text; background-clip: text; color: transparent; }
+.tfx-caret { display: inline-block; width: .08em; height: .9em; margin-left: .04em; background: var(--accent); vertical-align: -.08em; }

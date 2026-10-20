@@ -57,6 +57,8 @@ const { positionals, values: o } = parseArgs({
     genre: { type: 'string' },
     motion: { type: 'string' },
     quality: { type: 'string' },
+    transition: { type: 'string' },
+    'text-fx': { type: 'string' },
     preview: { type: 'boolean', default: false },
     listen: { type: 'boolean', default: false },
     // AI generation (see `node cli.js generate --list`)
@@ -109,7 +111,7 @@ function num(name, fallback, { min = -Infinity, int = false } = {}) {
 
 // ── project ────────────────────────────────────────────────────
 // --look / --style / --genre / --motion / --quality → project config keys
-const LOOK_FLAGS = { look: 'preset', style: 'style', genre: 'music', motion: 'motion', quality: 'quality' };
+const LOOK_FLAGS = { look: 'preset', style: 'style', genre: 'music', motion: 'motion', quality: 'quality', transition: 'transition', 'text-fx': 'textFx' };
 function applyLookFlags(config) {
   for (const [flag, key] of Object.entries(LOOK_FLAGS)) if (o[flag]) config[key] = o[flag];
   resolvePresets(config); // unknown names fail here, with the list of valid ones
@@ -457,6 +459,7 @@ async function presets() {
     }
     console.log('\nUse in a project ("preset", "style", "music", "motion", "quality") or as flags:');
     console.log('  node cli.js new "…https://store" --look luxury   ·   node cli.js all my-store --style neon --genre trap --quality draft');
+    console.log('  node cli.js all my-store --transition glitch --text-fx typewriter --motion retro');
     console.log('  node cli.js presets my-store --preview   (style contact sheet)   ·   --listen   (music samples)');
     return;
   }

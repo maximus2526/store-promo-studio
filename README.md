@@ -102,10 +102,12 @@ Every project picks a **look** from ready-made presets. List them with `node cli
 
 | Kind | Config key / flag | Presets |
 |---|---|---|
-| **Bundle** (style + music + motion for a niche) | `"preset"` / `--look` | `default`, `tech-launch`, `luxury`, `streetwear`, `food`, `eco`, `wellness`, `minimal`, `beauty`, `tactical`, `craft`, `creator`, `brand` |
-| **Style** (palette, fonts, background) | `"style"` / `--style` | `woodmart`, `midnight`, `luxe`, `neon`, `sunset`, `forest`, `ocean`, `mono`, `candy`, `tactical`, `terracotta`, `violet`, `auto` (colour from the site) |
+| **Bundle** (style + music + motion + transition + text animation for a niche) | `"preset"` / `--look` | `default`, `tech-launch`, `luxury`, `streetwear`, `food`, `eco`, `wellness`, `minimal`, `beauty`, `tactical`, `craft`, `creator`, `brand`, `winter`, `cafe`, `flowers`, `gaming`, `premium`, `health`, `sale`, `kids`, `automotive`, `jewellery` |
+| **Style** (palette, fonts, background) | `"style"` / `--style` | `woodmart`, `midnight`, `luxe`, `neon`, `sunset`, `forest`, `ocean`, `mono`, `candy`, `tactical`, `terracotta`, `violet`, `arctic`, `coffee`, `sakura`, `cyber`, `royal`, `mint`, `lava`, `pastel`, `carbon`, `emerald`, `auto` (colour from the site) |
 | **Music** (tempo, key, drums, bass) | `"music"` / `--genre` | `house` 120, `techno` 128, `chill` 92, `trap` 140, `corporate` 110, `uplifting` 124, `cinematic` 100 BPM |
-| **Motion** (how hard things hit) | `"motion"` / `--motion` | `energetic`, `smooth`, `minimal`, `cinematic` (letterbox, heavier grain) |
+| **Motion** (how hard things hit + overlays) | `"motion"` / `--motion` | `energetic`, `smooth`, `minimal`, `cinematic` (letterbox, light leaks), `punchy` (beat zoom pulses), `retro` (scanlines, chromatic split), `dreamy` (glow, light leaks) |
+| **Transition** (scene cuts, media cuts) | `"transition"` / `--transition` | `flash`, `whip`, `zoom`, `glitch`, `wipe`, `iris`, `burn`, `slice`, `blur`, `none` |
+| **Text animation** (headline card, end title) | `"textFx"` / `--text-fx` | `rise`, `split`, `typewriter`, `blur`, `pop`, `tracking`, `slide` |
 | **Quality** (render) | `"quality"` / `--quality` | `draft` (fast, no blur), `standard`, `final` (default), `ultra` (8× blur, PNG frames) |
 
 An explicit value beats the bundle, and a partial object tweaks a preset:
@@ -124,8 +126,8 @@ node cli.js presets my-store --listen     # out/presets/<name>/music-*.mp3 — e
 **Assets that ship with the tool:**
 - **Fonts:** Inter, Manrope, Montserrat, Playfair Display, Unbounded, Oswald, Rubik and JetBrains Mono, all with Cyrillic. They are bundled from npm (`@fontsource`), so Mac and Docker renders match.
 - **Icons:** 34 stroke icons (`src/presets/icons.js`) for feature badges. A plain label gets a fitting icon automatically: "Free shipping" → truck, "Безпечна оплата" → shield, "Повернення" → refresh. You can also choose one: `"features": [{ "label": "Hand-made", "icon": "sparkle" }]`.
-- **Backgrounds:** `dots`, `grid`, `aurora` (drifting colour blobs), `mesh`, `spotlight`, `lines` and `none`, all tinted with the style colours. Use `"style": { "background": "aurora" }`.
-- **Overlays:** film grain, vignette, flashes and cinematic letterbox bars, controlled by the motion preset.
+- **Backgrounds:** `dots`, `grid`, `aurora` (drifting colour blobs), `mesh`, `spotlight`, `lines`, `stars`, `rays`, `hex`, `waves`, `scanlines`, `noise` and `none`, all tinted with the style colours and animated with the timeline. Use `"style": { "background": "aurora" }`.
+- **Overlays:** film grain, vignette, flashes, letterbox bars, CRT scanlines, chromatic split, drifting light leaks, soft glow and beat pulses, controlled by the motion preset.
 
 ## AI image and video generation
 

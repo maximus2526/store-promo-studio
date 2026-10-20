@@ -35,6 +35,16 @@ export const STYLES = {
   tactical: { label: 'Tactical', desc: 'Olive and coyote, condensed caps — outdoor, tactical gear', accent: '#9aab63', accent2: '#c2a26b', ink: '#0c0d09', sans: 'manrope', display: 'oswald', background: 'lines' },
   terracotta: { label: 'Terracotta', desc: 'Clay red and cream, editorial serif — ceramics, home, craft', accent: '#e07a5f', accent2: '#f2cc8f', ink: '#140d0a', sans: 'manrope', display: 'playfair', background: 'spotlight' },
   violet: { label: 'Violet', desc: 'Deep purple and lime — SaaS, digital goods, creators', accent: '#8b5cf6', accent2: '#bef264', ink: '#0a0714', sans: 'inter', display: 'unbounded', background: 'aurora' },
+  arctic: { label: 'Arctic', desc: 'Ice blue and white, crisp sans — winter, tech, clean products', accent: '#7dd3fc', accent2: '#e0f2fe', ink: '#050b12', sans: 'inter', display: 'manrope', background: 'stars' },
+  coffee: { label: 'Coffee', desc: 'Espresso brown and cream — cafés, bakery, leather goods', accent: '#c08552', accent2: '#f3e5d0', ink: '#110a06', sans: 'manrope', display: 'playfair', background: 'spotlight' },
+  sakura: { label: 'Sakura', desc: 'Cherry pink and soft white, elegant serif — cosmetics, flowers', accent: '#f9a8d4', accent2: '#fde2ec', ink: '#140a10', sans: 'manrope', display: 'playfair', background: 'mesh' },
+  cyber: { label: 'Cyber', desc: 'Acid yellow on black with glitchy edges — tech, gaming, drops', accent: '#facc15', accent2: '#22d3ee', ink: '#06060a', sans: 'jetbrains', display: 'unbounded', background: 'scanlines' },
+  royal: { label: 'Royal', desc: 'Navy and gold, classic serif — watches, law, premium services', accent: '#c9a227', accent2: '#93c5fd', ink: '#050a1a', sans: 'inter', display: 'playfair', background: 'rays' },
+  mint: { label: 'Mint', desc: 'Fresh mint and coral — pharmacy, skincare, healthy food', accent: '#5eead4', accent2: '#fb7185', ink: '#051210', sans: 'rubik', display: 'rubik', background: 'waves' },
+  lava: { label: 'Lava', desc: 'Hot red and orange, heavy caps — sport, energy drinks, sales', accent: '#ef4444', accent2: '#fb923c', ink: '#120404', sans: 'montserrat', display: 'oswald', background: 'rays' },
+  pastel: { label: 'Pastel', desc: 'Lavender and peach, rounded — kids, stationery, gifts', accent: '#c4b5fd', accent2: '#fdba74', ink: '#100c18', sans: 'rubik', display: 'rubik', background: 'stars' },
+  carbon: { label: 'Carbon', desc: 'Graphite with signal orange, condensed — auto, tools, sportswear', accent: '#f97316', accent2: '#d4d4d8', ink: '#08080a', sans: 'inter', display: 'oswald', background: 'hex' },
+  emerald: { label: 'Emerald', desc: 'Jewel green and champagne, serif — luxury, banking, gifts', accent: '#10b981', accent2: '#f5e1a4', ink: '#03100b', sans: 'inter', display: 'playfair', background: 'noise' },
   auto: { label: 'Auto', desc: 'Accent taken from the captured site (theme colour), Woodmart look otherwise', auto: true },
 };
 export const BACKGROUNDS = {
@@ -44,6 +54,12 @@ export const BACKGROUNDS = {
   mesh: 'Gradient mesh, calm and glossy',
   spotlight: 'Single warm spotlight with deep vignette',
   lines: 'Fine diagonal pinstripes',
+  stars: 'Twinkling star field in the accent colours',
+  rays: 'Slowly rotating sunburst rays',
+  hex: 'Honeycomb pattern with a sweeping highlight',
+  waves: 'Concentric ripples expanding from the centre',
+  scanlines: 'CRT scanlines with a rolling bright band',
+  noise: 'Animated gradient noise (soft, filmic)',
   none: 'Flat background',
 };
 
@@ -67,7 +83,35 @@ export const MOTION = {
   energetic: { label: 'Energetic', desc: 'Camera shake on hits, particle bursts, flashes (the original)', shake: 1, particles: 1, flash: 1, grain: 0.06, vignette: 0.55, float: 1, letterbox: 0, marquee: 1 },
   smooth: { label: 'Smooth', desc: 'No shake, light particles, soft flashes', shake: 0, particles: 0.45, flash: 0.5, grain: 0.05, vignette: 0.5, float: 0.7, letterbox: 0, marquee: 0.7 },
   minimal: { label: 'Minimal', desc: 'Clean: no shake, no particles, no grain, no flashes', shake: 0, particles: 0, flash: 0.15, grain: 0, vignette: 0.35, float: 0.4, letterbox: 0, marquee: 0.4 },
-  cinematic: { label: 'Cinematic', desc: 'Letterbox bars, heavier grain and vignette, gentle shake', shake: 0.4, particles: 0.6, flash: 0.8, grain: 0.1, vignette: 0.75, float: 0.6, letterbox: 1, marquee: 0.6 },
+  cinematic: { label: 'Cinematic', desc: 'Letterbox bars, heavier grain and vignette, gentle shake', shake: 0.4, particles: 0.6, flash: 0.8, grain: 0.1, vignette: 0.75, float: 0.6, letterbox: 1, marquee: 0.6, leaks: 0.5 },
+  punchy: { label: 'Punchy', desc: 'Harder shake, zoom pulses on every beat, bright flashes — sales, drops', shake: 1.5, particles: 1.3, flash: 1.2, grain: 0.05, vignette: 0.5, float: 1.2, letterbox: 0, marquee: 1, pulse: 1 },
+  retro: { label: 'Retro', desc: 'VHS feel: scanlines, chromatic aberration, heavy grain', shake: 0.6, particles: 0.6, flash: 0.8, grain: 0.14, vignette: 0.7, float: 0.8, letterbox: 0, marquee: 0.8, scanlines: 1, chromatic: 1 },
+  dreamy: { label: 'Dreamy', desc: 'Soft glow and drifting light leaks, no shake — beauty, weddings, wellness', shake: 0, particles: 0.4, flash: 0.4, grain: 0.04, vignette: 0.45, float: 0.6, letterbox: 0, marquee: 0.5, glow: 1, leaks: 1 },
+};
+
+// ── transitions at the scene cuts (terminal → build → store, media cuts) ─
+export const TRANSITIONS = {
+  flash: { label: 'Flash', desc: 'Accent-tinted light flash on the cut (the original)' },
+  whip: { label: 'Whip pan', desc: 'Fast horizontal whip with motion blur' },
+  zoom: { label: 'Zoom through', desc: 'Punch-in zoom with radial blur into the next scene' },
+  glitch: { label: 'Glitch', desc: 'RGB split, sliced offsets and noise bars for a few frames' },
+  wipe: { label: 'Diagonal wipe', desc: 'Accent-coloured diagonal panel sweeps across' },
+  iris: { label: 'Iris', desc: 'Circle closes to black and opens on the next scene' },
+  burn: { label: 'Film burn', desc: 'Warm light leak burns across the frame' },
+  slice: { label: 'Slices', desc: 'Horizontal bars in the accent colours slide over the cut' },
+  blur: { label: 'Blur dissolve', desc: 'Defocus out and back in' },
+  none: { label: 'Hard cut', desc: 'No effect' },
+};
+
+// ── headline / title animation ───────────────────────────────────────────
+export const TEXT_FX = {
+  rise: { label: 'Rise', desc: 'Lines slide up out of a mask (the original)' },
+  split: { label: 'Split letters', desc: 'Letters drop in one after another' },
+  typewriter: { label: 'Typewriter', desc: 'Characters appear with a blinking caret' },
+  blur: { label: 'Blur in', desc: 'Lines sharpen from a soft blur' },
+  pop: { label: 'Pop', desc: 'Words spring in with overshoot' },
+  tracking: { label: 'Tracking', desc: 'Wide letter-spacing collapses to tight' },
+  slide: { label: 'Slide', desc: 'Lines slide in from alternate sides' },
 };
 
 // ── render quality ───────────────────────────────────────────────────────
@@ -81,9 +125,9 @@ export const QUALITY = {
 // ── niche bundles: a starting point for a whole look ─────────────────────
 export const BUNDLES = {
   default: { label: 'Default', desc: 'Woodmart green, house beat, energetic', style: 'woodmart', music: 'house', motion: 'energetic' },
-  'tech-launch': { label: 'Tech launch', desc: 'Gadgets, electronics, SaaS', style: 'midnight', music: 'techno', motion: 'energetic' },
-  luxury: { label: 'Luxury', desc: 'Jewellery, watches, premium fashion', style: 'luxe', music: 'cinematic', motion: 'smooth' },
-  streetwear: { label: 'Streetwear', desc: 'Sneakers, apparel drops, gaming', style: 'neon', music: 'trap', motion: 'energetic' },
+  'tech-launch': { label: 'Tech launch', desc: 'Gadgets, electronics, SaaS', style: 'midnight', music: 'techno', motion: 'energetic', transition: 'zoom', textFx: 'split' },
+  luxury: { label: 'Luxury', desc: 'Jewellery, watches, premium fashion', style: 'luxe', music: 'cinematic', motion: 'smooth', transition: 'burn', textFx: 'tracking' },
+  streetwear: { label: 'Streetwear', desc: 'Sneakers, apparel drops, gaming', style: 'neon', music: 'trap', motion: 'energetic', transition: 'glitch', textFx: 'slide' },
   food: { label: 'Food & drink', desc: 'Restaurants, coffee, groceries', style: 'sunset', music: 'uplifting', motion: 'smooth' },
   eco: { label: 'Eco & plants', desc: 'Plants, organic, outdoor living', style: 'forest', music: 'chill', motion: 'smooth' },
   wellness: { label: 'Wellness', desc: 'Spa, swimwear, clean beauty', style: 'ocean', music: 'chill', motion: 'smooth' },
@@ -93,6 +137,16 @@ export const BUNDLES = {
   craft: { label: 'Home & craft', desc: 'Ceramics, handmade, home decor', style: 'terracotta', music: 'chill', motion: 'cinematic' },
   creator: { label: 'Creator', desc: 'Courses, digital products, templates', style: 'violet', music: 'uplifting', motion: 'energetic' },
   brand: { label: 'Brand (auto)', desc: 'Colours from the site itself, house beat', style: 'auto', music: 'house', motion: 'energetic' },
+  winter: { label: 'Winter', desc: 'Seasonal: ice-blue, calm, star field', style: 'arctic', music: 'chill', motion: 'dreamy', transition: 'blur', textFx: 'blur' },
+  cafe: { label: 'Café & bakery', desc: 'Coffee tones, warm and cozy', style: 'coffee', music: 'chill', motion: 'smooth', transition: 'burn', textFx: 'rise' },
+  flowers: { label: 'Flowers & cosmetics', desc: 'Sakura pink, soft and elegant', style: 'sakura', music: 'uplifting', motion: 'dreamy', transition: 'iris', textFx: 'blur' },
+  gaming: { label: 'Gaming & drops', desc: 'Acid yellow, glitches, trap beat', style: 'cyber', music: 'trap', motion: 'retro', transition: 'glitch', textFx: 'typewriter' },
+  premium: { label: 'Premium services', desc: 'Navy and gold, cinematic', style: 'royal', music: 'cinematic', motion: 'cinematic', transition: 'iris', textFx: 'tracking' },
+  health: { label: 'Health & pharmacy', desc: 'Fresh mint, clean and friendly', style: 'mint', music: 'corporate', motion: 'smooth', transition: 'wipe', textFx: 'pop' },
+  sale: { label: 'Big sale', desc: 'Lava red, punchy cuts — Black Friday, clearance', style: 'lava', music: 'trap', motion: 'punchy', transition: 'slice', textFx: 'pop' },
+  kids: { label: 'Kids & toys', desc: 'Pastel, bouncy, cheerful', style: 'pastel', music: 'uplifting', motion: 'smooth', transition: 'wipe', textFx: 'split' },
+  automotive: { label: 'Automotive & tools', desc: 'Carbon and orange, aggressive', style: 'carbon', music: 'techno', motion: 'punchy', transition: 'whip', textFx: 'slide' },
+  jewellery: { label: 'Jewellery', desc: 'Emerald and champagne, slow and rich', style: 'emerald', music: 'cinematic', motion: 'dreamy', transition: 'burn', textFx: 'tracking' },
 };
 
 // ── colour helpers ───────────────────────────────────────────────────────
@@ -185,7 +239,12 @@ export function resolvePresets(raw = {}, site = null) {
   const qu = named(raw.quality, 'final');
   const quality = { ...pick(QUALITY, qu.name, 'quality'), ...qu.over, name: qu.name };
 
-  return { bundle: raw.preset || 'default', style, music, motion, quality };
+  const trName = raw.transition || bundle.transition || 'flash';
+  const transition = { ...pick(TRANSITIONS, trName, 'transition'), name: trName };
+  const fxName = raw.textFx || bundle.textFx || 'rise';
+  const textFx = { ...pick(TEXT_FX, fxName, 'textFx'), name: fxName };
+
+  return { bundle: raw.preset || 'default', style, music, motion, quality, transition, textFx };
 }
 
 // CSS custom properties for a resolved style (applied on #stage).
@@ -226,5 +285,5 @@ export function fontsFor(style) {
 // Text listing for `node cli.js presets`.
 export function catalog() {
   const sec = (title, table) => ({ title, items: Object.entries(table).map(([k, v]) => ({ name: k, label: v.label || k, desc: v.desc || '' })) });
-  return [sec('Bundles (preset)', BUNDLES), sec('Styles (style)', STYLES), sec('Music (music)', MUSIC), sec('Motion (motion)', MOTION), sec('Quality (quality)', QUALITY), { title: 'Backgrounds (style.background)', items: Object.entries(BACKGROUNDS).map(([k, d]) => ({ name: k, label: k, desc: d })) }];
+  return [sec('Bundles (preset)', BUNDLES), sec('Styles (style)', STYLES), sec('Music (music)', MUSIC), sec('Motion (motion)', MOTION), sec('Transitions (transition)', TRANSITIONS), sec('Text animation (textFx)', TEXT_FX), sec('Quality (quality)', QUALITY), { title: 'Backgrounds (style.background)', items: Object.entries(BACKGROUNDS).map(([k, d]) => ({ name: k, label: k, desc: d })) }];
 }
