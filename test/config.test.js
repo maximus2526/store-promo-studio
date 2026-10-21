@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { slug, resolveFormat, resolveConfig, configFromPrompt, FORMATS } from '../src/config.js';
+import { resolvePresets } from '../src/presets/index.js';
 
 test('slug keeps a readable store name', () => {
   assert.equal(slug('https://my-store.com/'), 'my-store');
@@ -27,7 +28,7 @@ test('minimal config gets defaults', () => {
   assert.equal(cfg.language, 'uk');
   assert.equal(cfg.social.enabled, true);
   assert.equal(cfg.social.platforms.youtube.enabled, true);
-  assert.equal(cfg.render.frameFormat, 'jpeg');
+  assert.equal(resolvePresets({}).quality.frameFormat, 'jpeg'); // render settings come from the quality preset
 });
 
 test('explicit product mode and reels format', () => {

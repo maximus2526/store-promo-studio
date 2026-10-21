@@ -6,7 +6,7 @@
 //   node cli.js import <folder>      → normalise photos/clips + music into a media project
 //   node cli.js all      [project]   capture (if needed) → audio → frames → mux → out/<name>.mp4
 //   node cli.js capture  [project]   grab design + interaction states → work/<name>/site<i>/
-//   node cli.js video    [project]   [--from 0 --to 8] [--blur 4] [--crf 14] [--workers 6] [--format reels]
+//   node cli.js video    [project]   [--from 0 --to 8] [--blur 4] [--crf 14] [--workers 6] [--format reels]  (one Chromium per worker)
 //   node cli.js audio    [project]   synthesize the soundtrack → work/<name>/audio.wav
 //   node cli.js mux      [project]   merge video + audio (--audio track.wav to use your own)
 //   node cli.js stills   [project]   --t 1.2,3.4,6.9   PNG frames for review
@@ -14,10 +14,12 @@
 //   node cli.js social   [project]   captions, thumbnails and a per-platform publish plan
 //   node cli.js publish  [project]   upload to YouTube / Instagram / Facebook / TikTok (--yes to post)
 //   node cli.js promo                Prom product images from a Woo JSON feed → out/promo/<name>/
+//   node cli.js variants [project]   A/B looks → projects/<name>-<look>.json (--n 4 | --looks a,b) [--stills]
+//   node cli.js export   [project]   out/<name>.mp4 → GIF / WebM / poster (--gif --webm --poster, --width 640)
 //
 // [project] is a name in projects/ or a path to a .json config (default: promo.config.json).
 // `all` and `video` open a progress window (live frame, ETA, Stop); --no-window disables it.
-import { mkdir, writeFile, readFile, stat, rename } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, stat, rename, readdir, cp } from 'node:fs/promises';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -34,7 +36,8 @@ import { run } from './src/render/ffmpeg.js';
 import { ROOT } from './src/render/browser.js';
 import { captureSite } from './src/capture/site.js';
 import { startMonitor, listenWithFallback } from './src/render/monitor.js';
-import { resolvePresets, catalog, STYLES } from './src/presets/index.js';
+import { resolvePresets, catalog, STYLES, pickVariants, bundleLook } from './src/presets/index.js';
+import { exportArgs, EXPORTS } from './src/render/export.js';
 import { PROVIDERS, providerStatus, loadGenCredentials, normaliseJob, runJob } from './src/generate/index.js';
 import { preflight } from './src/render/preflight.js';
 import { buildSocialKit, publishKit } from './src/social/index.js';
@@ -69,6 +72,16 @@ const { positionals, values: o } = parseArgs({
     open: { type: 'boolean', default: true },
     preview: { type: 'boolean', default: false },
     listen: { type: 'boolean', default: false },
+    grid: { type: 'string', default: 'styles' },
+    // variants (A/B looks) and export (gif / webm / poster)
+    n: { type: 'string' },
+    looks: { type: 'string' },
+    stills: { type: 'boolean', default: false },
+    gif: { type: 'boolean', default: false },
+    webm: { type: 'boolean', default: false },
+    poster: { type: 'boolean', default: false },
+    width: { type: 'string' },
+    at: { type: 'string' }, // presets --preview: styles | backgrounds | transitions | text | motion
     // AI generation (see `node cli.js generate --list`)
     kind: { type: 'string' },
     provider: { type: 'string' },
@@ -453,7 +466,7 @@ async function video() {
     console.log(`⏹ Stopped after ${r.seconds.toFixed(0)}s — ${rel(VIDEO)} is incomplete, final video not updated`);
     return false;
   }
-  console.log(`\n✓ ${r.frames} frames in ${r.seconds.toFixed(1)}s → ${rel(VIDEO)}`);
+  console.log(`\n✓ ${r.frames} frames${r.still ? ` (${r.still} static, blur samples skipped)` : ''} in ${r.seconds.toFixed(1)}s → ${rel(VIDEO)}`);
   return true;
 }
 
@@ -606,7 +619,7 @@ async function presets() {
     console.log('\nUse in a project ("preset", "style", "music", "motion", "quality") or as flags:');
     console.log('  node cli.js new "…https://store" --look luxury   ·   node cli.js all my-store --style neon --genre trap --quality draft');
     console.log('  node cli.js all my-store --transition glitch --text-fx typewriter --motion retro');
-    console.log('  node cli.js presets my-store --preview   (style contact sheet)   ·   --listen   (music samples)');
+    console.log('  node cli.js presets my-store --preview [--grid styles|backgrounds|transitions|text|motion]   ·   --listen   (music samples)');
     return;
   }
   await prepare();
@@ -630,22 +643,116 @@ async function presets() {
   if (o.preview) {
     preflight({ ffmpeg: true, browser: true });
     const T0 = timeline.T;
-    // default: the "#1 Best Selling" card and the store in the browser (or the media/product equivalents)
-    const times = o.t !== '1,3.5,5,7.5,9.5,11,13,15' ? o.t.split(',').map(Number) : T0.m ? [T0.m.items[0]?.start + 0.6 || 1, T0.m.endCard[0] + 0.8] : [T0.s2.card[0] + 0.5, T0.s3.hit + 1.6];
-    const names = Object.keys(STYLES);
+    const { BACKGROUNDS, TRANSITIONS, TEXT_FX, MOTION } = await import('./src/presets/index.js');
+    const custom = o.t !== '1,3.5,5,7.5,9.5,11,13,15' ? o.t.split(',').map(Number) : null;
+    // the first big cut (terminal → build, or the first media cut) and the first headline
+    const cut = T0.m ? T0.m.items[1]?.start ?? T0.m.endCard[0] : T0.s2.drop;
+    const head = T0.m ? (T0.m.items[0]?.start ?? 0) + 0.15 : T0.s2.card[0];
+    const SHEETS = {
+      // default: the "#1 Best Selling" card and the store in the browser (or the media/product equivalents)
+      styles: { names: Object.keys(STYLES), key: 'style', times: T0.m ? [T0.m.items[0]?.start + 0.6 || 1, T0.m.endCard[0] + 0.8] : [T0.s2.card[0] + 0.5, T0.s3.hit + 1.6] },
+      backgrounds: { names: Object.keys(BACKGROUNDS), key: 'bg', times: T0.m ? [T0.m.endCard[0] + 0.8] : [T0.s2.card[0] + 0.5, T0.s3.hit + 1.6] },
+      transitions: { names: Object.keys(TRANSITIONS), key: 'transition', times: [cut - 0.12, cut - 0.04, cut + 0.04, cut + 0.12] },
+      text: { names: Object.keys(TEXT_FX), key: 'textFx', times: [head + 0.1, head + 0.25, head + 0.45, head + 0.9] },
+      motion: { names: Object.keys(MOTION), key: 'motion', times: T0.m ? [cut + 0.1, T0.m.endCard[0] + 0.3] : [T0.s2.drop + 0.05, T0.s3.hit + 0.1, T0.s3.hit + 1.6] },
+    };
+    const sheet = SHEETS[o.grid];
+    if (!sheet) throw new Error(`presets --preview: unknown --grid "${o.grid}" (use: ${Object.keys(SHEETS).join(' | ')})`);
+    const times = (custom || sheet.times).filter((t) => t >= 0 && t < timeline.DURATION);
     const shots = [];
-    for (const style of names) {
-      const files = await renderStills({ times, width: WIDTH, height: HEIGHT, outDir: dir, project: P.config.name, query: `style=${style}`, prefix: `style-${style}` });
+    for (const name of sheet.names) {
+      const files = await renderStills({ times, width: WIDTH, height: HEIGHT, outDir: dir, project: P.config.name, query: `${sheet.key}=${encodeURIComponent(name)}`, prefix: `${o.grid}-${name}` });
       shots.push(...files);
-      console.log(`  ✓ ${style}`);
+      console.log(`  ✓ ${name}`);
     }
-    const sheet = path.join(dir, 'styles.png');
-    const cols = times.length;
+    const file = path.join(dir, `${o.grid}.png`);
     const w = WIDTH > HEIGHT ? 640 : 270;
-    const list = path.join(dir, 'styles.txt');
+    const list = path.join(dir, `${o.grid}.txt`);
     await writeFile(list, shots.map((f) => `file '${f}'`).join('\n'));
-    await run(['-f', 'concat', '-safe', '0', '-i', list, '-vf', `scale=${w}:-1,tile=${cols}x${names.length}:padding=6:color=black`, '-frames:v', '1', sheet]).done;
-    console.log(`✓ ${rel(sheet)} — rows: ${names.join(', ')}`);
+    await run(['-f', 'concat', '-safe', '0', '-i', list, '-vf', `scale=${w}:-1,tile=${times.length}x${sheet.names.length}:padding=6:color=black`, '-frames:v', '1', file]).done;
+    console.log(`✓ ${rel(file)} — rows: ${sheet.names.join(', ')} · columns: ${times.map((t) => `${t.toFixed(2)}s`).join(', ')}`);
+  }
+}
+
+// `variants`: A/B copies of a project in different looks → projects/<name>-<look>.json.
+// The copies share the captures (work/<name>/ is copied without renders), so
+// `node cli.js all <name>-<look>` renders straight away. --stills renders one
+// row per look into out/variants/<name>.png for a side-by-side comparison.
+async function variants() {
+  const looks = o.looks
+    ? o.looks.split(',').map((s) => s.trim()).filter(Boolean)
+    : pickVariants(num('n', 4, { min: 1, int: true }), { seed: P.config.name, exclude: [P.raw.preset].filter(Boolean) });
+  const LOOK_KEYS = ['preset', 'style', 'music', 'motion', 'transition', 'textFx'];
+  const base = P.config.name;
+  // names are cut to 60 characters: shorten the base part so the look always survives
+  const plan = looks.map((look) => ({ look, keys: bundleLook(look), name: slug(`${base.slice(0, 59 - look.length)}-${look}`) })); // unknown names fail before anything is written
+  const files = await readdir(WORK).catch(() => []);
+  // renders and per-run output stay with the original project
+  const keep = (f) => !/^(video.*\.mp4|audio.*\.wav|stills.*|stems|config\.json|.*\.log)$/.test(f);
+  for (const { keys, name } of plan) {
+    if (name === base) throw new Error(`variants: "${name}" would overwrite the project itself`);
+    const raw = { ...P.raw, name };
+    for (const k of LOOK_KEYS) delete raw[k];
+    Object.assign(raw, keys);
+    // an own track (music object with a file/bpm) keeps its settings, only the genre changes
+    if (P.raw.music && typeof P.raw.music === 'object') raw.music = { ...P.raw.music, preset: keys.music };
+    const file = path.join(ROOT, 'projects', `${name}.json`);
+    if (!o.force && (await stat(file).then(() => true, () => false))) {
+      console.log(`  · ${rel(file)} exists (use --force to overwrite)`);
+      continue; // its work/ folder (renders, captures) stays untouched too
+    }
+    await writeFile(file, JSON.stringify(raw, null, 2) + '\n');
+    console.log(`✓ ${rel(file)} · ${keys.style} · ${keys.music} · ${keys.motion} · ${keys.transition} · ${keys.textFx}`);
+    const dest = path.join(ROOT, 'work', name);
+    for (const f of files.filter(keep)) await cp(path.join(WORK, f), path.join(dest, f), { recursive: true, force: true });
+  }
+  if (o.stills) {
+    await prepare();
+    preflight({ ffmpeg: true, browser: true });
+    const T0 = timeline.T;
+    const custom = o.t !== '1,3.5,5,7.5,9.5,11,13,15' ? o.t.split(',').map(Number) : null;
+    const times = (custom || (T0.m ? [T0.m.items[0]?.start + 0.6 || 1, T0.m.endCard[0] + 0.8] : [T0.s2.card[0] + 0.5, T0.s3.hit + 1.6])).filter((t) => t >= 0 && t < timeline.DURATION);
+    const dir = path.join(ROOT, 'out', 'variants', base);
+    await mkdir(dir, { recursive: true });
+    const shots = [];
+    for (const { look, keys } of plan) {
+      const query = Object.entries(keys).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+      shots.push(...(await renderStills({ times, width: WIDTH, height: HEIGHT, outDir: dir, project: base, query, prefix: look })));
+      console.log(`  ✓ ${look}`);
+    }
+    const sheet = path.join(ROOT, 'out', 'variants', `${base}.png`);
+    const list = path.join(dir, 'list.txt');
+    await writeFile(list, shots.map((f) => `file '${f}'`).join('\n'));
+    await run(['-f', 'concat', '-safe', '0', '-i', list, '-vf', `scale=${WIDTH > HEIGHT ? 640 : 270}:-1,tile=${times.length}x${plan.length}:padding=6:color=black`, '-frames:v', '1', sheet]).done;
+    console.log(`✓ ${rel(sheet)} — rows: ${looks.join(', ')}`);
+  }
+  console.log(`\nRender one:  node cli.js all ${plan[0].name}`);
+  console.log(`All of them: for v in ${plan.map((x) => x.name).join(' ')}; do node cli.js all $v --no-window; done`);
+}
+
+// `export`: GIF / WebM / poster from the finished out/<name>.mp4 → out/export/<name>.<ext>.
+async function exportCommand() {
+  await prepare();
+  preflight({ ffmpeg: true });
+  const input = OUTFILE;
+  if (!(await stat(input).then(() => true, () => false))) throw new Error(`${rel(input)} not found — render it first: node cli.js all ${P.config.name}`);
+  const kinds = Object.keys(EXPORTS).filter((k) => o[k]);
+  const dir = path.join(ROOT, 'out', 'export');
+  await mkdir(dir, { recursive: true });
+  const T0 = timeline.T;
+  // poster default: the end lockup, after its title has landed
+  const lockAt = T0.m ? T0.m.endCard[0] + 0.8 : (T0.s3.lockup?.[0] ?? 0) + 0.9;
+  const at = Math.min(timeline.DURATION - 0.05, num('at', lockAt, { min: 0 }));
+  const from = num('from', 0, { min: 0 });
+  const to = num('to', 0, { min: 0 });
+  for (const kind of kinds.length ? kinds : Object.keys(EXPORTS)) {
+    const output = path.join(dir, `${path.basename(input, '.mp4')}.${EXPORTS[kind].ext}`);
+    // GIFs get big fast: default to a phone-friendly width
+    const width = num('width', kind === 'gif' ? (WIDTH > HEIGHT ? 640 : 360) : undefined, { min: 16, int: true });
+    const started = Date.now();
+    await run(exportArgs(kind, { input, output, width, fps: num('fps', 15, { min: 1 }), from, to, at })).done;
+    const { size } = await stat(output);
+    console.log(`✓ ${rel(output)} · ${(size / 1048576).toFixed(2)} MB · ${((Date.now() - started) / 1000).toFixed(1)}s`);
   }
 }
 
@@ -731,7 +838,8 @@ const steps = {
   promo,
   new: newProject,
   import: importCommand,
-  capture, video, audio, mux, stills, preview, social, publish,
+  capture, video, audio, mux, stills, preview, social, publish, variants,
+  export: exportCommand,
   all: async () => {
     if (P.config.mode !== 'media' && (!(await hasAssets()) || !(await captureIsCurrent()))) await capture();
     await audio();

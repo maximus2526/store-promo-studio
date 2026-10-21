@@ -10,7 +10,7 @@ import { createReadStream } from 'node:fs';
 import { readFile, writeFile, readdir, stat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { resolveConfig, configFromPrompt, slug } from '../config.js';
+import { resolveConfig, configFromPrompt, slug, FORMATS } from '../config.js';
 import { resolvePresets, catalog, STYLES, BUNDLES, MUSIC, MOTION, TRANSITIONS, TEXT_FX, QUALITY, BACKGROUNDS } from '../presets/index.js';
 import { listTemplates } from '../templates/index.js';
 import { providerStatus, loadGenCredentials } from '../generate/index.js';
@@ -87,10 +87,13 @@ export async function startStudio({ root, port = 5180, open = true, log = consol
     if (!p) throw Object.assign(new Error(`project "${name}" not found`), { code: 404 });
     return p;
   }
+  // out/<name>[-<format>].<ext>: only real format suffixes, so a variant
+  // project <name>-<look> doesn't count as this project's output
+  const outputOf = (name, file, ext) => new RegExp(`^${name}(-(${Object.keys(FORMATS).join('|')}))?\\.(${ext})$`).test(file);
   async function outputs(name) {
     const out = [];
     for (const f of await readdir(path.join(root, 'out')).catch(() => [])) {
-      if (new RegExp(`^${name}(-[a-z]+)?\\.mp4$`).test(f)) {
+      if (outputOf(name, f, 'mp4')) {
         const s = await stat(path.join(root, 'out', f));
         out.push({ file: `out/${f}`, size: s.size, mtime: s.mtimeMs });
       }
@@ -250,6 +253,8 @@ export async function startStudio({ root, port = 5180, open = true, log = consol
           stills: await listDir(`work/${name}/stills`, (n) => n.endsWith('.png')),
           gen: await listDir(`work/${name}/gen`, (n) => !n.endsWith('.json')),
           presetsPreview: await listDir(`out/presets/${name}`),
+          exports: await listDir('out/export', (n) => outputOf(name, n, 'gif|webm|jpg')),
+          variantsSheet: await listDir('out/variants', (n) => n === `${name}.png`),
           social: await readJson(`out/social/${name}/plan.json`).catch(() => null),
           publishResults: await readJson(`out/social/${name}/publish-results.json`).catch(() => null),
         });

@@ -186,6 +186,12 @@ export function synthesize({ sampleRate: SR = 48000, stems = false } = {}) {
   const uiClick = (t) => (Math.sin(TAU * 2600 * t) * 0.6 + noise() * 0.4) * Math.exp(-t * 260);
   const bell = (f) => (t) =>
     (Math.sin(TAU * f * t + 1.2 * Math.sin(TAU * f * 3.5 * t) * Math.exp(-t * 6)) * Math.exp(-t * 3.2));
+  // TR-808 cowbell: two detuned squares through a band-pass, short decay
+  const cowbell = (f) => (t, s) => {
+    s.f ||= svf(SR);
+    const sq = Math.sign(Math.sin(TAU * f * t)) + Math.sign(Math.sin(TAU * f * 1.48 * t));
+    return s.f(sq * 0.5, f * 1.6, 0.25).band * (0.75 * Math.exp(-t * 28) + 0.25 * Math.exp(-t * 7));
+  };
   const sub808 = (freq, len) => (t) => {
     const env = Math.min(1, t / 0.005) * (t < len ? Math.exp(-t * 0.9) : Math.exp(-len * 0.9 - (t - len) * 30));
     const f = freq * (1 + 0.6 * Math.exp(-t * 25));
@@ -202,6 +208,15 @@ export function synthesize({ sampleRate: SR = 48000, stems = false } = {}) {
       else if (MU.kick === 'half') {
         if (i % 4 === 0) add(b, 0.6, kick(1.15, 5), { bus: 'drums', key: true, gain: k });
         if (i % 4 === 2) add(b + B * 0.5, 0.5, kick(1, 6), { bus: 'drums', key: true, gain: 0.75 * k });
+      } else if (MU.kick === 'break') {
+        // two-step: kick on 1 and the "and" of 3, snare on 2 and 4
+        if (i % 4 === 0) add(b, 0.4, kick(1.1, 8), { bus: 'drums', key: true, gain: k });
+        if (i % 4 === 2) add(b + B * 0.5, 0.4, kick(1, 8), { bus: 'drums', key: true, gain: 0.85 * k });
+        if (i % 2 === 1) add(b, 0.3, snare(200, 4200), { bus: 'drums', gain: 0.62 * k, send: 0.3 });
+      } else if (MU.kick === 'dembow') {
+        // kick on every beat, snare on 16ths 4 and 7 of each half bar
+        add(b, 0.45, kick(1, 8), { bus: 'drums', key: true, gain: 0.9 * k });
+        add(b + B * (i % 2 ? 0.5 : 0.75), 0.25, snare(230, 3800), { bus: 'drums', gain: 0.5 * k, send: 0.25 });
       }
     }
     if (MU.clap) {
@@ -225,8 +240,20 @@ export function synthesize({ sampleRate: SR = 48000, stems = false } = {}) {
         for (let q = 0; q < steps; q++) add(b + (q * B) / steps, 0.04, hat(), { bus: 'drums', gain: (steps > 2 ? 0.08 : 0.12) * k, pan: 0.2 });
         break;
       }
+      case 'disco':
+        add(b + B / 2, 0.22, hat(true), { bus: 'drums', gain: 0.18 * k, pan: 0.25 });
+        [0, 1, 3].forEach((q) => add(b + (q * B) / 4, 0.05, hat(), { bus: 'drums', gain: 0.07 * k, pan: -0.25 }));
+        break;
       default:
         break;
+    }
+    if (MU.cowbell) {
+      // drift-phonk riff: 8ths, the chord root an octave up, accent pattern per bar
+      const cf = note(root + 24);
+      [0, 0.5].forEach((q, j) => {
+        const step = (i % 4) * 2 + j;
+        if ([0, 2, 3, 5, 6].includes(step)) add(b + q * B, 0.3, cowbell(step === 5 ? cf * 1.335 : cf), { bus: 'music', gain: 0.16 * k, pan: 0.15, send: 0.2 });
+      });
     }
     const f = note(root - 12);
     switch (MU.bass) {
@@ -238,6 +265,9 @@ export function synthesize({ sampleRate: SR = 48000, stems = false } = {}) {
         break;
       case 'long':
         if (i % 2 === 0) add(b, B * 2, bass(f, B * 1.8), { bus: 'bass', gain: 0.42 * k });
+        break;
+      case 'octave':
+        [0, 1, 2, 3].forEach((q) => add(b + (q * B) / 4 + (q % 2 ? sw : 0), 0.14, bass(q % 2 ? f * 2 : f, 0.09), { bus: 'bass', gain: 0.36 * k }));
         break;
       case '808':
         if (i % 4 === 0) add(b, B * 3.5, sub808(f, B * 3.2), { bus: 'bass', gain: 0.7 * k });

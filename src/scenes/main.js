@@ -74,6 +74,11 @@ async function loadFonts() {
 // look overrides from the URL (used by `node cli.js presets --preview`)
 function applyOverrides(config) {
   for (const k of ['preset', 'style', 'music', 'motion', 'transition', 'textFx']) if (params.get(k)) config[k] = params.get(k);
+  // ?bg=hex keeps the style and swaps only its background treatment
+  if (params.get('bg')) {
+    const st = config.style;
+    config.style = typeof st === 'object' && st ? { ...st, background: params.get('bg') } : { ...(st ? { preset: st } : {}), background: params.get('bg') };
+  }
   return config;
 }
 

@@ -14,8 +14,12 @@ export const FONTS = {
   oswald: { family: 'Oswald', pkg: 'oswald', weights: [400, 500, 600, 700] },
   rubik: { family: 'Rubik', pkg: 'rubik', weights: [400, 500, 600, 700, 800, 900] },
   jetbrains: { family: 'JetBrains Mono', pkg: 'jetbrains-mono', weights: [400, 600, 700] },
+  lora: { family: 'Lora', pkg: 'lora', weights: [400, 600, 700] },
+  nunito: { family: 'Nunito', pkg: 'nunito', weights: [400, 600, 700, 800, 900] },
+  exo: { family: 'Exo 2', pkg: 'exo-2', weights: [400, 600, 700, 800, 900] },
+  comfortaa: { family: 'Comfortaa', pkg: 'comfortaa', weights: [400, 600, 700] },
 };
-const DISPLAY_SCALE = { unbounded: 0.74, rubik: 0.86, oswald: 1.12, playfair: 1.02 };
+const DISPLAY_SCALE = { unbounded: 0.74, rubik: 0.86, oswald: 1.12, playfair: 1.02, comfortaa: 0.8, exo: 0.92, nunito: 0.9 };
 const SYSTEM_SANS = "-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif";
 const SYSTEM_MONO = "'SF Mono', Menlo, Monaco, monospace";
 const stack = (key, fallback = SYSTEM_SANS) => (key && FONTS[key] ? `'${FONTS[key].family}', ${fallback}` : fallback);
@@ -46,6 +50,16 @@ export const STYLES = {
   pastel: { label: 'Pastel', desc: 'Lavender and peach, rounded — kids, stationery, gifts', accent: '#c4b5fd', accent2: '#fdba74', ink: '#100c18', sans: 'rubik', display: 'rubik', background: 'stars' },
   carbon: { label: 'Carbon', desc: 'Graphite with signal orange, condensed — auto, tools, sportswear', accent: '#f97316', accent2: '#d4d4d8', ink: '#08080a', sans: 'inter', display: 'oswald', background: 'hex' },
   emerald: { label: 'Emerald', desc: 'Jewel green and champagne, serif — luxury, banking, gifts', accent: '#10b981', accent2: '#f5e1a4', ink: '#03100b', sans: 'inter', display: 'playfair', background: 'noise' },
+  noir: { label: 'Noir', desc: 'Silver on pitch black with a red signal, editorial serif — fashion, film, perfume', accent: '#e5e5e5', accent2: '#ef4444', ink: '#050505', sans: 'inter', display: 'lora', background: 'spotlight' },
+  sand: { label: 'Sand', desc: 'Desert beige and terracotta, calm serif — linen, interior, travel', accent: '#d6b88a', accent2: '#c2410c', ink: '#120e09', sans: 'nunito', display: 'lora', background: 'topo' },
+  matcha: { label: 'Matcha', desc: 'Matcha green and rice cream, rounded — tea, vegan, zero waste', accent: '#a3c76d', accent2: '#f4ecd8', ink: '#0b0f07', sans: 'nunito', display: 'comfortaa', background: 'bokeh' },
+  berry: { label: 'Berry', desc: 'Raspberry and blueberry, bold rounded type — juices, sweets, kids fashion', accent: '#e11d74', accent2: '#6366f1', ink: '#12050c', sans: 'nunito', display: 'nunito', background: 'confetti' },
+  denim: { label: 'Denim', desc: 'Indigo and stitch orange, condensed caps — jeans, workwear, barbershop', accent: '#3b6fd4', accent2: '#f59e0b', ink: '#050a14', sans: 'manrope', display: 'oswald', background: 'stripes' },
+  rosegold: { label: 'Rose gold', desc: 'Rose gold and blush, elegant serif — weddings, jewellery, salons', accent: '#e8a39b', accent2: '#f6d5c8', ink: '#140b0a', sans: 'manrope', display: 'playfair', background: 'bokeh' },
+  citrus: { label: 'Citrus', desc: 'Lemon and orange zest, bouncy — drinks, summer sale, fitness food', accent: '#facc15', accent2: '#fb923c', ink: '#110d02', sans: 'nunito', display: 'comfortaa', background: 'confetti' },
+  steel: { label: 'Steel', desc: 'Brushed steel and cyan, techy display — hardware, engineering, B2B', accent: '#94a3b8', accent2: '#22d3ee', ink: '#06080b', sans: 'exo', display: 'exo', background: 'hex' },
+  vintage: { label: 'Vintage', desc: 'Faded mustard and teal, old-print serif — antiques, vinyl, barbers', accent: '#d4a72c', accent2: '#5eaaa8', ink: '#100d07', sans: 'lora', display: 'lora', background: 'stripes' },
+  holo: { label: 'Holo', desc: 'Iridescent cyan → pink plasma, futuristic — tech drops, NFTs, cosmetics', accent: '#a78bfa', accent2: '#5eead4', ink: '#07040f', sans: 'exo', display: 'unbounded', background: 'plasma' },
   auto: { label: 'Auto', desc: 'Brand kit from the captured site (colours, fonts, logo), theme colour or Woodmart look otherwise', auto: true },
   brand: { label: 'Brand kit', desc: 'Logo, Woodmart CSS colours and fonts taken from the captured site; contrast-checked accent on dark ink', auto: true, brand: true },
 };
@@ -62,6 +76,11 @@ export const BACKGROUNDS = {
   waves: 'Concentric ripples expanding from the centre',
   scanlines: 'CRT scanlines with a rolling bright band',
   noise: 'Animated gradient noise (soft, filmic)',
+  bokeh: 'Out-of-focus light discs drifting upwards',
+  confetti: 'Small accent-coloured confetti falling slowly',
+  topo: 'Topographic contour lines, slowly breathing',
+  plasma: 'Iridescent rotating conic gradient (holographic)',
+  stripes: 'Bold diagonal stripes sliding sideways',
   none: 'Flat background',
 };
 
@@ -69,6 +88,8 @@ export const BACKGROUNDS = {
 // Chords are MIDI notes written in A minor / C major; `key` transposes all.
 const AM = { intro: [45, 48, 52, 57], prog: [[41, 45, 48, 52], [43, 47, 50, 55], [45, 48, 52, 57], [41, 45, 48, 52]], end: [45, 48, 52, 57, 64], stab: [45, 52, 57, 60, 64], roots: [45, 45, 41, 43] };
 const CMAJ = { intro: [48, 52, 55, 60], prog: [[48, 52, 55, 59], [43, 47, 50, 55], [45, 48, 52, 57], [41, 45, 48, 53]], end: [48, 52, 55, 60, 67], stab: [48, 55, 60, 64, 67], roots: [48, 48, 43, 45] };
+// seventh / ninth chords: Fmaj7 → Dm9 → G7 → Cmaj7 (lo-fi, disco, ambient)
+const JAZZ = { intro: [45, 48, 52, 55, 59], prog: [[41, 45, 48, 52], [50, 53, 57, 60, 64], [43, 47, 50, 53], [48, 52, 55, 59]], end: [45, 48, 52, 55, 59, 64], stab: [48, 52, 55, 59, 62], roots: [41, 38, 43, 48] };
 const DARK = { intro: [45, 48, 52, 56], prog: [[45, 48, 52, 55], [41, 45, 48, 51], [43, 46, 50, 53], [44, 48, 51, 55]], end: [45, 48, 52, 57, 60], stab: [45, 52, 57, 60, 63], roots: [45, 45, 41, 43] };
 export const MUSIC = {
   house: { label: 'House', desc: '120 BPM four-on-the-floor, offbeat bass, A minor (the original)', bpm: 120, key: 0, harmony: AM, kick: 'four', clap: true, hats: 'house', bass: 'offbeat', swing: 0, pad: 1, fx: 1, bells: true, master: 'clean', duck: 0.3 },
@@ -78,6 +99,12 @@ export const MUSIC = {
   corporate: { label: 'Corporate', desc: '110 BPM bright major, clean claps, optimistic', bpm: 110, key: 0, harmony: CMAJ, kick: 'four', clap: true, hats: 'house', bass: 'offbeat', swing: 0, pad: 1.1, fx: 0.7, bells: true, master: 'broadcast', duck: 0.3 },
   uplifting: { label: 'Uplifting', desc: '124 BPM major key, big builds and bells', bpm: 124, key: 2, harmony: CMAJ, kick: 'four', clap: true, hats: 'house', bass: 'offbeat', swing: 0, pad: 1.2, fx: 1.2, bells: true, master: 'wide', duck: 0.45 },
   cinematic: { label: 'Cinematic', desc: '100 BPM epic: no hats, huge impacts, long pads', bpm: 100, key: -3, harmony: DARK, kick: 'half', clap: false, hats: 'none', bass: 'long', swing: 0, pad: 1.5, fx: 1.5, bells: true, master: 'wide', duck: 0.25 },
+  dnb: { label: 'Drum & bass', desc: '172 BPM two-step breaks, rolling 16th hats, long sub bass', bpm: 172, key: -2, harmony: DARK, kick: 'break', clap: false, hats: 'sixteenth', bass: 'long', swing: 0, pad: 0.9, fx: 1.2, bells: false, master: 'punchy', duck: 0.5 },
+  lofi: { label: 'Lo-fi', desc: '82 BPM dusty swing, soft kick, jazzy seventh chords', bpm: 82, key: -5, harmony: JAZZ, kick: 'soft', clap: false, hats: 'swing', bass: 'long', swing: 0.28, pad: 1.2, fx: 0.4, bells: true, master: 'warm', duck: 0.3 },
+  disco: { label: 'Disco / funk', desc: '116 BPM open hats on the off-beat, octave bass, bright sevenths', bpm: 116, key: 0, harmony: JAZZ, kick: 'four', clap: true, hats: 'disco', bass: 'octave', swing: 0.06, pad: 1, fx: 0.8, bells: true, master: 'broadcast', duck: 0.35 },
+  latin: { label: 'Latin / reggaeton', desc: '96 BPM dembow groove, punchy snare, minor key', bpm: 96, key: -3, harmony: AM, kick: 'dembow', clap: false, hats: 'house', bass: 'offbeat', swing: 0, pad: 0.9, fx: 1, bells: false, master: 'punchy', duck: 0.45 },
+  phonk: { label: 'Phonk', desc: '130 BPM drift phonk: cowbell riff, distorted 808, trap hats', bpm: 130, key: -6, harmony: DARK, kick: 'half', clap: true, hats: 'trap', bass: '808', swing: 0, pad: 0.6, fx: 1.2, bells: false, cowbell: true, master: 'punchy', duck: 0.6 },
+  ambient: { label: 'Ambient', desc: '80 BPM no drums, wide pads and bells — spa, luxury, calm product shots', bpm: 80, key: 2, harmony: JAZZ, kick: 'none', clap: false, hats: 'none', bass: 'long', swing: 0, pad: 1.6, fx: 0.7, bells: true, master: 'wide', duck: 0 },
 };
 
 // ── motion: how hard things hit ──────────────────────────────────────────
@@ -89,6 +116,8 @@ export const MOTION = {
   punchy: { label: 'Punchy', desc: 'Harder shake, zoom pulses on every beat, bright flashes — sales, drops', shake: 1.5, particles: 1.3, flash: 1.2, grain: 0.05, vignette: 0.5, float: 1.2, letterbox: 0, marquee: 1, pulse: 1 },
   retro: { label: 'Retro', desc: 'VHS feel: scanlines, chromatic aberration, heavy grain', shake: 0.6, particles: 0.6, flash: 0.8, grain: 0.14, vignette: 0.7, float: 0.8, letterbox: 0, marquee: 0.8, scanlines: 1, chromatic: 1 },
   dreamy: { label: 'Dreamy', desc: 'Soft glow and drifting light leaks, no shake — beauty, weddings, wellness', shake: 0, particles: 0.4, flash: 0.4, grain: 0.04, vignette: 0.45, float: 0.6, letterbox: 0, marquee: 0.5, glow: 1, leaks: 1 },
+  handheld: { label: 'Handheld', desc: 'Constant gentle camera drift, like a hand-held shot — lifestyle, UGC, vlogs', shake: 0.5, particles: 0.5, flash: 0.6, grain: 0.07, vignette: 0.5, float: 0.8, letterbox: 0, marquee: 0.7, handheld: 1 },
+  hyper: { label: 'Hyper', desc: 'Maximum energy: hardest shake, big particle bursts, beat pulses — drops, gaming, flash sales', shake: 1.8, particles: 1.5, flash: 1.3, grain: 0.05, vignette: 0.55, float: 1.3, letterbox: 0, marquee: 1.2, pulse: 1.4 },
 };
 
 // ── transitions at the scene cuts (terminal → build → store, media cuts) ─
@@ -102,6 +131,11 @@ export const TRANSITIONS = {
   burn: { label: 'Film burn', desc: 'Warm light leak burns across the frame' },
   slice: { label: 'Slices', desc: 'Horizontal bars in the accent colours slide over the cut' },
   blur: { label: 'Blur dissolve', desc: 'Defocus out and back in' },
+  push: { label: 'Push', desc: 'The scene is pushed up and out, the next one slides in from below' },
+  spin: { label: 'Spin', desc: 'Quick rotate-and-zoom with blur through the cut' },
+  blinds: { label: 'Blinds', desc: 'Vertical accent-coloured blinds close and open over the cut' },
+  bubble: { label: 'Bubble', desc: 'An accent circle grows from the centre and pops into the next scene' },
+  pixel: { label: 'Pixelate', desc: 'The frame breaks into coarse pixel blocks and resolves again' },
   none: { label: 'Hard cut', desc: 'No effect' },
 };
 
@@ -114,6 +148,11 @@ export const TEXT_FX = {
   pop: { label: 'Pop', desc: 'Words spring in with overshoot' },
   tracking: { label: 'Tracking', desc: 'Wide letter-spacing collapses to tight' },
   slide: { label: 'Slide', desc: 'Lines slide in from alternate sides' },
+  wave: { label: 'Wave', desc: 'Letters rise in a wave and keep a gentle ripple' },
+  flip: { label: 'Flip', desc: 'Lines flip down in 3D like a split-flap board' },
+  scramble: { label: 'Scramble', desc: 'Random characters settle into the real text, left to right' },
+  glitch: { label: 'Glitch', desc: 'Lines jitter in with RGB split and snap into place' },
+  bounce: { label: 'Bounce', desc: 'Letters fall in and bounce on the baseline' },
 };
 
 // ── render quality ───────────────────────────────────────────────────────
@@ -149,6 +188,18 @@ export const BUNDLES = {
   kids: { label: 'Kids & toys', desc: 'Pastel, bouncy, cheerful', style: 'pastel', music: 'uplifting', motion: 'smooth', transition: 'wipe', textFx: 'split' },
   automotive: { label: 'Automotive & tools', desc: 'Carbon and orange, aggressive', style: 'carbon', music: 'techno', motion: 'punchy', transition: 'whip', textFx: 'slide' },
   jewellery: { label: 'Jewellery', desc: 'Emerald and champagne, slow and rich', style: 'emerald', music: 'cinematic', motion: 'dreamy', transition: 'burn', textFx: 'tracking' },
+  fashion: { label: 'Fashion editorial', desc: 'Noir silver and red, slow serif reveals', style: 'noir', music: 'ambient', motion: 'cinematic', transition: 'push', textFx: 'flip' },
+  interior: { label: 'Interior & linen', desc: 'Sand tones, topographic calm, lo-fi', style: 'sand', music: 'lofi', motion: 'handheld', transition: 'blur', textFx: 'rise' },
+  tea: { label: 'Tea & vegan', desc: 'Matcha green, soft bokeh, lo-fi beat', style: 'matcha', music: 'lofi', motion: 'smooth', transition: 'bubble', textFx: 'wave' },
+  sweets: { label: 'Sweets & juices', desc: 'Berry colours, confetti, disco groove', style: 'berry', music: 'disco', motion: 'energetic', transition: 'bubble', textFx: 'bounce' },
+  workwear: { label: 'Denim & workwear', desc: 'Indigo stripes, phonk riff, hard cuts', style: 'denim', music: 'phonk', motion: 'punchy', transition: 'blinds', textFx: 'slide' },
+  wedding: { label: 'Wedding & salons', desc: 'Rose gold bokeh, ambient pads', style: 'rosegold', music: 'ambient', motion: 'dreamy', transition: 'blur', textFx: 'blur' },
+  summer: { label: 'Summer sale', desc: 'Citrus confetti, latin groove', style: 'citrus', music: 'latin', motion: 'punchy', transition: 'spin', textFx: 'bounce' },
+  hardware: { label: 'Hardware & B2B', desc: 'Steel and cyan, drum & bass energy', style: 'steel', music: 'dnb', motion: 'energetic', transition: 'pixel', textFx: 'scramble' },
+  retro: { label: 'Retro & vinyl', desc: 'Vintage print colours, disco, VHS look', style: 'vintage', music: 'disco', motion: 'retro', transition: 'blinds', textFx: 'typewriter' },
+  drop: { label: 'Hype drop', desc: 'Holographic plasma, phonk, maximum energy', style: 'holo', music: 'phonk', motion: 'hyper', transition: 'glitch', textFx: 'glitch' },
+  sport: { label: 'Sport & fitness', desc: 'Lava red, drum & bass, hyper cuts', style: 'lava', music: 'dnb', motion: 'hyper', transition: 'spin', textFx: 'scramble' },
+  ugc: { label: 'UGC / lifestyle', desc: 'Brand colours, handheld camera, lo-fi', style: 'auto', music: 'lofi', motion: 'handheld', transition: 'push', textFx: 'wave' },
 };
 
 // ── colour helpers ───────────────────────────────────────────────────────
@@ -304,6 +355,41 @@ export function styleVars(style) {
 export function fontsFor(style) {
   const keys = [...new Set([style.sans, style.display].filter((k) => k && FONTS[k]))];
   return keys.map((k) => ({ ...FONTS[k], key: k }));
+}
+
+// Bundles for A/B variants: n looks that differ as much as possible (no
+// repeated style or music while unused ones are left), in an order that is
+// stable for a given seed (the project name), so reruns give the same set.
+export function pickVariants(n = 4, { seed = '', exclude = [] } = {}) {
+  const hash = (str) => {
+    let h = 2166136261; // FNV-1a
+    for (const c of str) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0;
+    return h;
+  };
+  const pool = Object.keys(BUNDLES)
+    .filter((k) => k !== 'default' && !exclude.includes(k))
+    .sort((a, b) => hash(`${seed}:${a}`) - hash(`${seed}:${b}`) || a.localeCompare(b));
+  const out = [];
+  const used = { style: new Set(), music: new Set() };
+  for (const strict of [true, false]) {
+    for (const k of pool) {
+      if (out.length >= n) break;
+      if (out.includes(k)) continue;
+      const b = BUNDLES[k];
+      if (strict && (used.style.has(b.style) || used.music.has(b.music))) continue;
+      out.push(k);
+      used.style.add(b.style);
+      used.music.add(b.music);
+    }
+  }
+  return out;
+}
+
+// The look keys a bundle sets, as a project config / stage query would carry them.
+export function bundleLook(name) {
+  const b = BUNDLES[name];
+  if (!b) throw new Error(`unknown preset "${name}" (use: ${Object.keys(BUNDLES).join(' | ')})`);
+  return { preset: name, style: b.style, music: b.music, motion: b.motion, transition: b.transition || 'flash', textFx: b.textFx || 'rise' };
 }
 
 // Text listing for `node cli.js presets`.

@@ -538,6 +538,43 @@ svg { display: block; }
     radial-gradient(25% 25% at calc(50% + sin(var(--t, 0) * 1.1rad) * 20%) calc(20% + cos(var(--t, 0) * 1.3rad) * 10%), rgba(255,255,255,.06), transparent 70%);
 }
 
+/* ───────── backgrounds added 2026-10-21 ───────── */
+#stage.bg-bokeh .s2-bg::after, #stage.bg-bokeh .s3-bg::after {
+  opacity: .75; filter: blur(6px); background-size: 420px 420px, 560px 560px, 700px 700px;
+  background-image:
+    radial-gradient(circle 46px at 90px 120px, rgba(var(--accent-rgb),.22), rgba(var(--accent-rgb),.10) 70%, transparent 72%),
+    radial-gradient(circle 70px at 360px 260px, rgba(var(--accent2-rgb),.16), rgba(var(--accent2-rgb),.07) 70%, transparent 72%),
+    radial-gradient(circle 34px at 520px 560px, rgba(255,255,255,.12), transparent 72%);
+  background-position: 0 calc(var(--t, 0) * -18px), 0 calc(var(--t, 0) * -11px), 0 calc(var(--t, 0) * -6px);
+}
+#stage.bg-confetti .s2-bg::after, #stage.bg-confetti .s3-bg::after {
+  opacity: .7; background-size: 260px 260px, 330px 330px, 290px 290px, 410px 410px;
+  background-image:
+    radial-gradient(4px 11px at 40px 60px, rgba(var(--accent-rgb),.85) 96%, transparent),
+    radial-gradient(11px 4px at 200px 150px, rgba(var(--accent2-rgb),.8) 96%, transparent),
+    radial-gradient(circle 4px at 120px 230px, rgba(255,255,255,.6) 96%, transparent),
+    radial-gradient(5px 9px at 300px 40px, rgba(var(--accent-rgb),.6) 96%, transparent);
+  -webkit-mask-image: radial-gradient(ellipse at center, transparent 15%, #000 65%);
+  background-position: 0 calc(var(--t, 0) * 44px), 60px calc(var(--t, 0) * 31px), 20px calc(var(--t, 0) * 24px), 90px calc(var(--t, 0) * 37px);
+}
+#stage.bg-topo .s2-bg::after, #stage.bg-topo .s3-bg::after {
+  opacity: .75;
+  background:
+    repeating-radial-gradient(ellipse 120% 80% at 30% 40%, transparent 0 calc(26px + sin(var(--t, 0) * 0.7rad) * 3px), rgba(var(--accent-rgb),.32) calc(27px + sin(var(--t, 0) * 0.7rad) * 3px) calc(29px + sin(var(--t, 0) * 0.7rad) * 3px)),
+    repeating-radial-gradient(ellipse 90% 110% at 78% 70%, transparent 0 33px, rgba(var(--accent2-rgb),.22) 34px 36px);
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 35%, transparent 80%);
+}
+#stage.bg-plasma .s2-bg::after, #stage.bg-plasma .s3-bg::after {
+  opacity: .5; inset: -40%; filter: blur(70px) saturate(1.3);
+  background: conic-gradient(from calc(var(--t, 0) * 24deg) at 50% 50%, rgba(var(--accent-rgb),.55), rgba(var(--accent2-rgb),.5), rgba(255,120,200,.45), rgba(120,200,255,.45), rgba(var(--accent-rgb),.55));
+}
+#stage.bg-stripes .s2-bg::after, #stage.bg-stripes .s3-bg::after {
+  opacity: .35;
+  background: repeating-linear-gradient(-45deg, rgba(var(--accent-rgb),.12) 0 44px, transparent 44px 120px, rgba(var(--accent2-rgb),.07) 120px 140px, transparent 140px 200px);
+  background-position: calc(var(--t, 0) * 40px) 0;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent);
+}
+
 /* ───────── motion overlays (retro / dreamy / cinematic) ───────── */
 .fx-scan { position: absolute; inset: 0; z-index: 53; pointer-events: none; opacity: 0; mix-blend-mode: overlay;
   background: repeating-linear-gradient(0deg, rgba(0,0,0,.35) 0 1px, transparent 1px 3px); }
@@ -564,9 +601,18 @@ svg { display: block; }
 .tx-glitch { position: absolute; inset: 0; z-index: 54; pointer-events: none; opacity: 0; }
 .tx-glitch i { position: absolute; left: 0; right: 0; mix-blend-mode: difference; }
 
+.tx-blinds { position: absolute; inset: 0; z-index: 54; pointer-events: none; display: flex; }
+.tx-blinds i { flex: 1; transform: scaleX(0); }
+.tx-blinds i:nth-child(odd) { background: var(--accent); transform-origin: 0 50%; }
+.tx-blinds i:nth-child(even) { background: var(--ink); transform-origin: 100% 50%; }
+.tx-bubble { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; z-index: 54; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at 35% 30%, var(--accent-hi), var(--accent) 55%, var(--accent2)); }
+
 /* ───────── text animation helpers ───────── */
 .s2-card .l span .ch, .s3-lockup b .ch { display: inline-block; white-space: pre; }
-.s2-card .l2 span .ch { background: inherit; -webkit-background-clip: text; background-clip: text; color: transparent; }
+.tfx-w { display: inline-block; white-space: nowrap; font-style: inherit; }
+i.ch { font-style: inherit; }
+.s2-card .l2 span .ch { background: linear-gradient(90deg, var(--green), var(--green-hi) 60%, var(--gold)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .tfx-caret { display: inline-block; width: .08em; height: .9em; margin-left: .04em; background: var(--accent); vertical-align: -.08em; }
 
 /* media mode: feature callouts, reels subtitles, richer end card (kept inside the 9:16 safe zone) */

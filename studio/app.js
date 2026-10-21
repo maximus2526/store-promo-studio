@@ -55,7 +55,7 @@ async function catalog() {
 }
 
 // ── jobs ────────────────────────────────────────────────────────────────
-const LABELS = { capture: 'Захоплення сайту', prepare: 'Підготовка', audio: 'Звук', video: 'Відео', mux: 'Зведення', all: 'Повний рендер', stills: 'Кадри', social: 'Соцкіт', publish: 'Публікація', generate: 'AI-генерація', presets: 'Пресети', promo: 'Промо-картинки' };
+const LABELS = { capture: 'Захоплення сайту', prepare: 'Підготовка', audio: 'Звук', video: 'Відео', mux: 'Зведення', all: 'Повний рендер', stills: 'Кадри', social: 'Соцкіт', publish: 'Публікація', generate: 'AI-генерація', presets: 'Пресети', promo: 'Промо-картинки', variants: 'A/B-варіанти', export: 'Експорт GIF/WebM/постер' };
 const watchers = new Map();
 async function runJob(project, command, args = [], extra = {}) {
   const job = await api('POST', '/jobs', { project, command, args, label: `${LABELS[command] || command} · ${project || ''}`, ...extra });
@@ -531,11 +531,16 @@ async function tabRender(el, p, C, reload) {
           ${p.mode !== 'media' ? `<button class="btn" data-cmd="capture">${p.captured ? 'Перезахопити' : 'Захопити сайт'}</button>` : ''}
           <button class="btn" data-cmd="stills">Кадри</button><button class="btn" data-cmd="audio">Звук</button>
           <button class="btn" data-cmd="video">Відео</button><button class="btn primary" data-cmd="all">Повний рендер</button></div>
+        <div class="row"><button class="btn" data-cmd="export" ${p.outputs.length ? '' : 'disabled title="Спершу відрендерте відео"'}>Експорт GIF / WebM / постер</button>
+          <button class="btn" data-cmd="variants">A/B-варіанти (4 вигляди + кадри)</button></div>
         <label class="f" style="margin-top:10px"><span><input type="checkbox" id="r-stems" /> Звук: також зберегти стеми (drums, bass, music, fx, ui) у work/${esc(p.name)}/stems</span></label>
-        <p class="hint">Повний рендер = захоплення (якщо треба) → звук → кадри → зведення з нормалізацією гучності. Прогрес — нижче.</p></div>
+        <p class="hint">Повний рендер = захоплення (якщо треба) → звук → кадри → зведення з нормалізацією гучності. Прогрес — нижче.</p>
+        <p class="hint">A/B-варіанти створюють проєкти ${esc(p.name)}-&lt;вигляд&gt; зі спільними захопленнями й аркуш для порівняння.</p></div>
       <div class="card"><h2>Задачі проєкту</h2><div id="jobs">${jobs.map(jobHtml).join('') || '<div class="hint">Ще не запускались</div>'}</div></div></div>
-    <div class="grid"><div class="card"><h2>Відео</h2>${p.outputs.map((o) => `<video class="player" src="/${esc(o.file)}" controls preload="metadata"></video><p class="hint"><a href="/${esc(o.file)}" download>${esc(o.file)}</a> · ${fmtSize(o.size)} · ${fmtDate(o.mtime)}</p>`).join('') || '<div class="hint">Поки немає</div>'}</div>
-      ${p.presetsPreview.length ? `<div class="card"><h2>Прев’ю пресетів</h2>${p.presetsPreview.filter((f) => f.file.endsWith('styles.png')).map((f) => `<a href="/${esc(f.file)}" target="_blank"><img src="/${esc(f.file)}" style="width:100%;border-radius:8px" /></a>`).join('')}
+    <div class="grid"><div class="card"><h2>Відео</h2>${p.outputs.map((o) => `<video class="player" src="/${esc(o.file)}" controls preload="metadata"></video><p class="hint"><a href="/${esc(o.file)}" download>${esc(o.file)}</a> · ${fmtSize(o.size)} · ${fmtDate(o.mtime)}</p>`).join('') || '<div class="hint">Поки немає</div>'}
+        ${p.exports?.length ? `<p class="hint">Експорт: ${p.exports.map((f) => `<a href="/${esc(f.file)}" download>${esc(f.file.split('/').pop())}</a> (${fmtSize(f.size)})`).join(' · ')}</p>` : ''}</div>
+      ${p.variantsSheet?.length ? `<div class="card"><h2>A/B-варіанти</h2>${p.variantsSheet.map((f) => `<a href="/${esc(f.file)}" target="_blank"><img src="/${esc(f.file)}" style="width:100%;border-radius:8px" /></a>`).join('')}</div>` : ''}
+      ${p.presetsPreview.length ? `<div class="card"><h2>Прев’ю пресетів</h2>${p.presetsPreview.filter((f) => /\/(styles|backgrounds|transitions|text|motion)\.png$/.test(f.file)).map((f) => `<a href="/${esc(f.file)}" target="_blank"><img src="/${esc(f.file)}" style="width:100%;border-radius:8px" /></a>`).join('')}
         ${p.presetsPreview.filter((f) => f.file.endsWith('.mp3')).map((f) => `<div class="row" style="margin-top:6px"><span class="grow hint">${esc(f.file.split('/').pop())}</span><audio src="/${esc(f.file)}" controls preload="none"></audio></div>`).join('')}</div>` : ''}</div></div>`;
   bindJobs(el, reload);
   el.querySelectorAll('[data-cmd]').forEach((b) => (b.onclick = guard(async () => {
@@ -547,6 +552,8 @@ async function tabRender(el, p, C, reload) {
     if (['video', 'all'].includes(cmd)) args.push('--quality', el.querySelector('#r-quality').value);
     if (cmd === 'stills') args.push('--t', el.querySelector('#r-t').value);
     if (cmd === 'audio' && el.querySelector('#r-stems').checked) args.push('--stems');
+    if (cmd === 'export' && fmt !== p.format) args.push('--format', fmt);
+    if (cmd === 'variants') args.push('--n', '4', '--stills');
     const job = await runJob(p.name, cmd, args);
     const box = el.querySelector('#jobs');
     box.insertAdjacentHTML('afterbegin', jobHtml(job));

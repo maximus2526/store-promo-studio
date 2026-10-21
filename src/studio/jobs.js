@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 
-export const COMMANDS = new Set(['capture', 'prepare', 'direct', 'audio', 'video', 'mux', 'all', 'stills', 'social', 'publish', 'generate', 'presets', 'promo']);
+export const COMMANDS = new Set(['capture', 'prepare', 'direct', 'audio', 'video', 'mux', 'all', 'stills', 'social', 'publish', 'generate', 'presets', 'promo', 'variants', 'export']);
 // args reach spawn() without a shell, so only control characters (except tab/newline) are refused
 const SAFE_ARG = /^[^\u0000-\u0008\u000b-\u001f\u007f]*$/u;
 

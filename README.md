@@ -180,12 +180,12 @@ Every project picks a **look** from ready-made presets. List them with `node cli
 
 | Kind | Config key / flag | Presets |
 |---|---|---|
-| **Bundle** (style + music + motion + transition + text animation for a niche) | `"preset"` / `--look` | `default`, `tech-launch`, `luxury`, `streetwear`, `food`, `eco`, `wellness`, `minimal`, `beauty`, `tactical`, `craft`, `creator`, `brand`, `winter`, `cafe`, `flowers`, `gaming`, `premium`, `health`, `sale`, `kids`, `automotive`, `jewellery` |
-| **Style** (palette, fonts, background) | `"style"` / `--style` | `woodmart`, `midnight`, `luxe`, `neon`, `sunset`, `forest`, `ocean`, `mono`, `candy`, `tactical`, `terracotta`, `violet`, `arctic`, `coffee`, `sakura`, `cyber`, `royal`, `mint`, `lava`, `pastel`, `carbon`, `emerald`, `auto` (colour from the site) |
-| **Music** (tempo, key, drums, bass) | `"music"` / `--genre` | `house` 120, `techno` 128, `chill` 92, `trap` 140, `corporate` 110, `uplifting` 124, `cinematic` 100 BPM |
-| **Motion** (how hard things hit + overlays) | `"motion"` / `--motion` | `energetic`, `smooth`, `minimal`, `cinematic` (letterbox, light leaks), `punchy` (beat zoom pulses), `retro` (scanlines, chromatic split), `dreamy` (glow, light leaks) |
-| **Transition** (scene cuts, media cuts) | `"transition"` / `--transition` | `flash`, `whip`, `zoom`, `glitch`, `wipe`, `iris`, `burn`, `slice`, `blur`, `none` |
-| **Text animation** (headline card, end title) | `"textFx"` / `--text-fx` | `rise`, `split`, `typewriter`, `blur`, `pop`, `tracking`, `slide` |
+| **Bundle** (style + music + motion + transition + text animation for a niche) | `"preset"` / `--look` | `default`, `tech-launch`, `luxury`, `streetwear`, `food`, `eco`, `wellness`, `minimal`, `beauty`, `tactical`, `craft`, `creator`, `brand`, `winter`, `cafe`, `flowers`, `gaming`, `premium`, `health`, `sale`, `kids`, `automotive`, `jewellery`, `fashion`, `interior`, `tea`, `sweets`, `workwear`, `wedding`, `summer`, `hardware`, `retro`, `drop`, `sport`, `ugc` |
+| **Style** (palette, fonts, background) | `"style"` / `--style` | `woodmart`, `midnight`, `luxe`, `neon`, `sunset`, `forest`, `ocean`, `mono`, `candy`, `tactical`, `terracotta`, `violet`, `arctic`, `coffee`, `sakura`, `cyber`, `royal`, `mint`, `lava`, `pastel`, `carbon`, `emerald`, `noir`, `sand`, `matcha`, `berry`, `denim`, `rosegold`, `citrus`, `steel`, `vintage`, `holo`, `auto` (colour from the site), `brand` (brand kit) |
+| **Music** (tempo, key, drums, bass) | `"music"` / `--genre` | `house` 120, `techno` 128, `chill` 92, `trap` 140, `corporate` 110, `uplifting` 124, `cinematic` 100, `dnb` 172 (two-step breaks), `lofi` 82 (jazzy sevenths), `disco` 116 (open hats, octave bass), `latin` 96 (dembow), `phonk` 130 (cowbell riff, 808), `ambient` 80 (no drums) BPM |
+| **Motion** (how hard things hit + overlays) | `"motion"` / `--motion` | `energetic`, `smooth`, `minimal`, `cinematic` (letterbox, light leaks), `punchy` (beat zoom pulses), `retro` (scanlines, chromatic split), `dreamy` (glow, light leaks), `handheld` (constant camera drift), `hyper` (hardest shake, beat pulses) |
+| **Transition** (scene cuts, media cuts) | `"transition"` / `--transition` | `flash`, `whip`, `zoom`, `glitch`, `wipe`, `iris`, `burn`, `slice`, `blur`, `push`, `spin`, `blinds`, `bubble`, `pixel`, `none` |
+| **Text animation** (headline card, end title) | `"textFx"` / `--text-fx` | `rise`, `split`, `typewriter`, `blur`, `pop`, `tracking`, `slide`, `wave`, `flip`, `scramble`, `glitch`, `bounce` |
 | **Quality** (render) | `"quality"` / `--quality` | `draft` (fast, no blur), `standard`, `final` (default), `ultra` (8× blur, PNG frames) |
 
 An explicit value beats the bundle, and a partial object tweaks a preset:
@@ -198,13 +198,16 @@ An explicit value beats the bundle, and a partial object tweaks a preset:
 node cli.js new "Build my store like https://shop.com/" --look streetwear
 node cli.js all my-store --style ocean --genre chill --quality draft   # try a look without editing the project
 node cli.js presets my-store --preview    # out/presets/<name>/styles.png — every style on your own store
+node cli.js presets my-store --preview --grid transitions   # also: backgrounds | text | motion — frames around a cut / a headline
 node cli.js presets my-store --listen     # out/presets/<name>/music-*.mp3 — every genre on your timeline
+node cli.js variants my-store --n 4 --stills   # A/B looks: projects/my-store-<look>.json + out/variants/my-store.png
+node cli.js export my-store                     # out/export/my-store.gif / .webm / .jpg from the finished video
 ```
 
 **Assets that ship with the tool:**
-- **Fonts:** Inter, Manrope, Montserrat, Playfair Display, Unbounded, Oswald, Rubik and JetBrains Mono, all with Cyrillic. They are bundled from npm (`@fontsource`), so Mac and Docker renders match.
+- **Fonts:** Inter, Manrope, Montserrat, Playfair Display, Unbounded, Oswald, Rubik, JetBrains Mono, Lora, Nunito, Exo 2 and Comfortaa, all with Cyrillic. They are bundled from npm (`@fontsource`), so Mac and Docker renders match.
 - **Icons:** 34 stroke icons (`src/presets/icons.js`) for feature badges. A plain label gets a fitting icon automatically: "Free shipping" → truck, "Безпечна оплата" → shield, "Повернення" → refresh. You can also choose one: `"features": [{ "label": "Hand-made", "icon": "sparkle" }]`.
-- **Backgrounds:** `dots`, `grid`, `aurora` (drifting colour blobs), `mesh`, `spotlight`, `lines`, `stars`, `rays`, `hex`, `waves`, `scanlines`, `noise` and `none`, all tinted with the style colours and animated with the timeline. Use `"style": { "background": "aurora" }`.
+- **Backgrounds:** `dots`, `grid`, `aurora` (drifting colour blobs), `mesh`, `spotlight`, `lines`, `stars`, `rays`, `hex`, `waves`, `scanlines`, `noise`, `bokeh`, `confetti`, `topo` (contour lines), `plasma` (holographic), `stripes` and `none`, all tinted with the style colours and animated with the timeline. Use `"style": { "background": "aurora" }`.
 - **Overlays:** film grain, vignette, flashes, letterbox bars, CRT scanlines, chromatic split, drifting light leaks, soft glow and beat pulses, controlled by the motion preset.
 
 ## AI image and video generation
@@ -309,13 +312,15 @@ The look is set in `promo-images.config.json`: brand name/tagline, theme colours
 | `node cli.js import <folder or files…> --name x [--reels] [--music file]` | Imports photos/clips into a media project. Broken files are skipped with a warning; a second import from a different source into the same name needs `--force` |
 | `node cli.js all [project]` | Full pipeline: capture (if needed), audio, video, mux |
 | `node cli.js capture [project]` | Re-captures the sites into `work/<name>/site<i>/` |
-| `node cli.js video [project] [--from 3 --to 7] [--blur 1]` | Frames only. `--blur 1` is a quick draft |
+| `node cli.js video [project] [--from 3 --to 7] [--blur 1] [--workers 6]` | Frames only. `--blur 1` is a quick draft. One Chromium per worker; frames whose motion-blur shutter sees no change skip the in-between samples |
 | `node cli.js audio [project] [--stems]` | Synthesizes and masters the soundtrack; `--stems` also saves the buses |
 | `node cli.js mux [project] [--audio file]` | Merges video and audio, normalized to −14 LUFS / −1 dBTP |
 | `node cli.js stills [project] --t 2,5,9` | Saves review PNGs |
 | `node cli.js preview [project]` | Live loop in your browser |
 | `node cli.js generate [project] --provider p --prompt "…" [--kind video] [--import]` | AI images / clips from cloud or local models → `work/<name>/gen/` |
-| `node cli.js presets [project] [--preview] [--listen]` | Look catalog, style contact sheet, music samples |
+| `node cli.js presets [project] [--preview [--grid styles\|backgrounds\|transitions\|text\|motion]] [--listen]` | Look catalog, contact sheets, music samples |
+| `node cli.js variants [project] [--n 4 \| --looks a,b] [--stills] [--force]` | A/B copies in different looks (`projects/<name>-<look>.json`, captures shared) and a comparison sheet |
+| `node cli.js export [project] [--gif] [--webm] [--poster] [--width 640] [--from s --to s] [--at s]` | GIF (one-pass palette), WebM VP9/Opus and a poster JPEG from `out/<name>.mp4` → `out/export/` |
 | `node cli.js promo --feed feed.json --out-dir out/promo/name` | Prom / marketplace images (clean, badge, info) + manifest + CSV |
 | `node cli.js social [project]` | Captions, thumbnails and a per-platform publish plan in `out/social/<name>/` |
 | `node cli.js publish [project] [--platforms youtube,instagram] [--yes]` | Dry run by default; `--yes` uploads |
@@ -363,7 +368,7 @@ docker compose run --rm studio node cli.js all my-store --no-window
 | Site capture | **Playwright**, headless Chromium (`src/capture/site.js`). It closes marketing popups and captures the real hover, Quick View, side cart, sticky header, mega menu, Shop page and AJAX filter states. Each step is optional |
 | Animation | Plain **HTML/CSS/SVG** with 3D transforms (`src/scenes/`). There are no CSS animations: every element is a pure function of `t` |
 | Timing | `src/timeline.js`. `configure(config, layouts)` builds the schedule. The browser scenes and the audio synth both run it, so picture and sound stay in sync |
-| Frame render | Parallel headless pages call `__seek(t)` and take a CDP screenshot. **FFmpeg** blends 4 sub-frames per frame (`tmix`, 180° shutter) and encodes libx264 at 60 fps |
+| Frame render | Parallel headless Chromium instances (one per worker: pages sharing one browser serialise on its compositor) call `__seek(t)` and take a CDP screenshot; workers pull the next frame when free and a writer feeds FFmpeg in order. **FFmpeg** blends 4 sub-frames per frame (`tmix`, 180° shutter) and encodes libx264 at 60 fps |
 | Sound | `src/audio/synth.js`. Generated sample by sample at 48 kHz with no samples: drums, bass, pads, risers, UI clicks and reverb |
 | Mix | FFmpeg two-pass `loudnorm` to −14 LUFS, AAC 320k |
 
