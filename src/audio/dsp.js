@@ -244,7 +244,7 @@ export function limit(st, sr, { ceiling = -1, lookahead = 2, release = 80, trueP
   const ch = chans(st);
   const N = ch[0].length;
   if (!N) return { maxGR: 0 };
-  const c = dbToGain(ceiling - 0.15); // a little margin for interpolation error
+  const c = dbToGain(ceiling - 0.4); // the 12-tap estimate reads ~0.3 dB low against BS.1770 meters
   const req = tp ? truePeakEnvelope(st) : detector(st, sr, 0);
   for (let i = 0; i < N; i++) req[i] = req[i] > c ? c / req[i] : 1;
   const W = Math.max(1, Math.round((lookahead / 1000) * sr));

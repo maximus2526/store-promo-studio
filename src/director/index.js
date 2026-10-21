@@ -489,11 +489,26 @@ export async function direct({ config = {}, sites = [], provider = 'auto', model
  * Patch copy becomes explicit project copy, so it wins over template copy and
  * site-derived copy; CLI look flags applied afterwards still win over it.
  */
-export function applyDirectorPatch(raw = {}, patch = {}, { keep = [] } = {}) {
+// Values the project already sets win (per field, deep), unless `force` or the
+// key is listed in `only` (the Studio sends the keys the user ticked).
+export function applyDirectorPatch(raw = {}, patch = {}, { keep = [], only = null, force = false } = {}) {
+  const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+  const under = (mine, theirs) => {
+    if (theirs == null) return mine;
+    if (mine === undefined || mine === null || mine === '') return theirs;
+    if (isObj(mine) && isObj(theirs)) {
+      const o = { ...mine };
+      for (const [k, v] of Object.entries(theirs)) o[k] = under(mine[k], v);
+      return o;
+    }
+    return mine;
+  };
+  const over = (mine, theirs) => (theirs == null ? mine : isObj(mine) && isObj(theirs) ? Object.fromEntries([...new Set([...Object.keys(mine), ...Object.keys(theirs)])].map((k) => [k, over(mine[k], theirs[k])])) : theirs);
   const out = { ...raw };
   for (const [k, v] of Object.entries(patch)) {
     if (keep.includes(k) || v == null) continue;
-    out[k] = v && typeof v === 'object' && !Array.isArray(v) && out[k] && typeof out[k] === 'object' && !Array.isArray(out[k]) ? { ...out[k], ...v } : v;
+    if (only && !only.includes(k)) continue;
+    out[k] = force || only ? over(raw[k], v) : under(raw[k], v);
   }
   return out;
 }

@@ -135,7 +135,18 @@ export function extractBrandKit() {
   const headerBg = header ? bgOf(header) : out.colors.bodyBg;
   if (logoEl && logoEl.tagName.toLowerCase() === 'svg') {
     const b = logoEl.getBoundingClientRect();
-    const markup = logoEl.outerHTML;
+    // class-based fills/currentColor live in page CSS: bake the computed paint into a clone
+    const clone = logoEl.cloneNode(true);
+    const src = [logoEl, ...logoEl.querySelectorAll('*')];
+    const dst = [clone, ...clone.querySelectorAll('*')];
+    src.forEach((el, i) => {
+      const cs = getComputedStyle(el);
+      for (const prop of ['fill', 'stroke', 'stop-color', 'opacity', 'fill-opacity', 'stroke-width']) {
+        const v = cs.getPropertyValue(prop);
+        if (v && !/url\(/.test(v)) dst[i].setAttribute(prop, v.trim());
+      }
+    });
+    const markup = clone.outerHTML;
     const fills = [...logoEl.querySelectorAll('path, rect, circle, polygon, text, g')].slice(0, 30).map((e) => norm(getComputedStyle(e).fill)).filter(Boolean);
     const ls = fills.map(lumHex).filter((x) => x != null);
     out.logo = {
@@ -234,10 +245,17 @@ export function sanitizeSvg(text) {
   const end = s.lastIndexOf('</svg>');
   if (end < 0) return null;
   s = s.slice(0, end + 6)
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/<script\b[\s\S]*?<\/script\s*>/gi, '')
+    .replace(/<script\b[^>]*\/?>/gi, '')
+    .replace(/<foreignObject\b[\s\S]*?<\/foreignObject\s*>/gi, '')
+    // SMIL animates on wall-clock time (breaks frame determinism) and can rewrite href
+    .replace(/<(animate\w*|set)\b[\s\S]*?(<\/\1\s*>|\/>)/gi, '')
+    .replace(/<(animate\w*|set)\b[^>]*>/gi, '')
+    .replace(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/gi, '')
+    .replace(/\banimation(-[\w-]+)?\s*:[^;"'}]*;?/gi, '')
     .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/\s(?:xlink:)?href\s*=\s*("(?!#|data:image\/(?:png|jpe?g|webp|gif);)[^"]*"|'(?!#|data:image\/(?:png|jpe?g|webp|gif);)[^']*')/gi, '')
+    .replace(/\s(?:xlink:)?href\s*=\s*("(?!#|data:image\/(?:png|jpe?g|webp|gif);)[^"]*"|'(?!#|data:image\/(?:png|jpe?g|webp|gif);)[^']*'|(?![\s"'])[^\s>]+)/gi, '')
+    .replace(/javascript:/gi, '')
     .replace(/@import[^;]*;/gi, '')
     .replace(/url\(\s*["']?(?!#|data:)[^)]*\)/gi, 'none');
   if (!/^<svg[^>]*\sxmlns=/i.test(s)) s = s.replace(/^<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');

@@ -28,8 +28,10 @@ const TYPES = {
 const PUBLIC_PREFIXES = ['studio/', 'src/', 'node_modules/@fontsource/', 'work/', 'out/', 'examples/'];
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+const stripNulls = (v) => (isObj(v) ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, stripNulls(x)])) : v);
 export function deepMerge(base, patch) {
-  if (!isObj(base) || !isObj(patch)) return patch === undefined ? base : patch;
+  if (!isObj(patch)) return patch === undefined ? base : patch;
+  if (!isObj(base)) return stripNulls(patch); // nothing to delete under a new key
   const out = { ...base };
   for (const [k, v] of Object.entries(patch)) out[k] = v === null ? undefined : deepMerge(base[k], v);
   return out;
@@ -241,6 +243,8 @@ export async function startStudio({ root, port = 5180, open = true, log = consol
           ...(await projectSummary(p)),
           raw: p.raw,
           resolved: { ...p.cfg, sites: p.cfg.sites },
+          // what the video actually shows: site-derived copy + template, written by prepare
+          effective: await readJson(`work/${name}/config.json`).then((c) => ({ ...c, media: undefined })).catch(() => null),
           look: resolvedLook,
           layout: sites?.[0] ? { title: sites[0].title, description: sites[0].description, brandKit: sites[0].brandKit || null, product: sites[0].product ? { title: sites[0].product.title, price: sites[0].product.price } : null } : null,
           stills: await listDir(`work/${name}/stills`, (n) => n.endsWith('.png')),
@@ -282,6 +286,15 @@ export async function startStudio({ root, port = 5180, open = true, log = consol
         }
         return json(res, 200, r);
       }
+      if (parts[2] === 'apply-director' && method === 'POST') {
+        // director patches use null for "keep", unlike /patch where null deletes
+        const { applyDirectorPatch } = await import('../director/index.js');
+        const b = await readBody(req);
+        const raw = applyDirectorPatch(p.raw, b.patch || {}, { only: Array.isArray(b.only) ? b.only.map(String) : null });
+        resolveConfig(raw);
+        await writeFile(p.file, JSON.stringify(raw, null, 2) + '\n');
+        return json(res, 200, { ok: true });
+      }
       if (parts[2] === 'brand' && method === 'GET') {
         return json(res, 200, await readJson(`work/${name}/site0/brand.json`).catch(() => null));
       }
@@ -293,7 +306,12 @@ export async function startStudio({ root, port = 5180, open = true, log = consol
       if (!parts[1] && method === 'POST') {
         const b = await readBody(req);
         // publishing for real must be explicit in the request
-        if (b.command === 'publish' && (b.args || []).includes('--yes') && b.confirm !== 'publish') return json(res, 400, { error: 'publishing needs confirm: "publish"' });
+        if (b.command === 'publish' && (b.args || []).includes('--yes')) {
+          if (b.confirm !== 'publish') return json(res, 400, { error: 'publishing needs confirm: "publish"' });
+          // never "all platforms" by accident: real publishing names them explicitly
+          const i = b.args.indexOf('--platforms');
+          if (i < 0 || !String(b.args[i + 1] || '').trim()) return json(res, 400, { error: 'choose at least one platform' });
+        }
         const target = b.project ? path.relative(root, (await findProject(b.project)).file) : undefined;
         return json(res, 201, queue.add({ project: b.project, target, command: b.command, args: b.args || [], label: b.label }));
       }
@@ -346,19 +364,28 @@ export async function startStudio({ root, port = 5180, open = true, log = consol
 
   // ── static files (with byte ranges for video) ─────────────────────────
   async function serveFile(req, res, rel) {
-    const file = path.join(root, rel);
-    if (!file.startsWith(root + path.sep) || !PUBLIC_PREFIXES.some((p) => rel.startsWith(p))) return json(res, 403, { error: 'forbidden' });
+    // normalise first: "%2F.." survives URL parsing, so check the prefixes on the resolved path
+    const file = path.resolve(root, rel);
+    rel = path.relative(root, file).split(path.sep).join('/');
+    if (rel.startsWith('..') || path.isAbsolute(rel) || !PUBLIC_PREFIXES.some((p) => rel.startsWith(p))) return json(res, 403, { error: 'forbidden' });
     const s = await stat(file).catch(() => null);
     if (!s?.isFile()) return json(res, 404, { error: 'not found' });
     const type = TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
-    const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
-    if (m) {
-      const start = m[1] ? +m[1] : 0;
-      const end = m[2] ? Math.min(+m[2], s.size - 1) : s.size - 1;
+    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (m && (m[1] || m[2])) {
+      // "bytes=-500" is the last 500 bytes
+      let start = m[1] ? +m[1] : Math.max(0, s.size - +m[2]);
+      let end = m[1] && m[2] ? Math.min(+m[2], s.size - 1) : s.size - 1;
+      if (start >= s.size || start > end) {
+        res.writeHead(416, { 'content-range': `bytes */${s.size}` });
+        return res.end();
+      }
       res.writeHead(206, { 'content-type': type, 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${s.size}`, 'content-length': end - start + 1 });
       return createReadStream(file, { start, end }).pipe(res);
     }
-    res.writeHead(200, { 'content-type': type, 'content-length': s.size, 'accept-ranges': 'bytes', 'cache-control': rel.startsWith('studio/') || rel.startsWith('src/') ? 'no-cache' : 'max-age=5' });
+    // captured SVGs come from other sites: never let one run script on the studio origin
+    const csp = /\.svg$/i.test(file) ? { 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox" } : {};
+    res.writeHead(200, { ...csp, 'content-type': type, 'content-length': s.size, 'accept-ranges': 'bytes', 'cache-control': rel.startsWith('studio/') || rel.startsWith('src/') ? 'no-cache' : 'max-age=5' });
     createReadStream(file).pipe(res);
   }
 

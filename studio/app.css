@@ -104,3 +104,15 @@ pre.json { font: 12px/1.45 var(--mono); background: var(--bg); padding: 10px; bo
 details { border-top: 1px solid var(--line); padding: 6px 0; } summary { cursor: pointer; }
 code { font: 12px var(--mono); background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 @media (max-width: 700px) { .comfy-live .live-grid { grid-template-columns: 1fr; } .top { flex-wrap: wrap; gap: 10px; } }
+#offline { position: sticky; top: 57px; z-index: 9; background: #3a1d1e; color: #ffd7d8; border-bottom: 1px solid var(--danger); padding: 10px 24px; text-align: center; }
+body.is-offline main { opacity: .5; pointer-events: none; }
+/* narrow windows / phones: header wraps, menu scrolls sideways instead of being cut off */
+@media (max-width: 760px) {
+  .top { flex-wrap: wrap; gap: 8px 14px; padding: 10px 16px; }
+  .top nav { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .top nav a { white-space: nowrap; }
+  main { padding: 16px; }
+  #offline { top: 0; }
+  .comfy-live .live-grid { grid-template-columns: 1fr; }
+  table.t { display: block; overflow-x: auto; }
+}

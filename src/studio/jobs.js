@@ -7,7 +7,8 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 
 export const COMMANDS = new Set(['capture', 'prepare', 'direct', 'audio', 'video', 'mux', 'all', 'stills', 'social', 'publish', 'generate', 'presets', 'promo']);
-const SAFE_ARG = /^[\p{L}\p{N}\s\-_.,:;/@#%+=?&()'"«»!—–№$€₴|*]*$/u;
+// args reach spawn() without a shell, so only control characters (except tab/newline) are refused
+const SAFE_ARG = /^[^\u0000-\u0008\u000b-\u001f\u007f]*$/u;
 
 export function createQueue(root) {
   const jobs = new Map();
@@ -94,6 +95,7 @@ export function createQueue(root) {
       if (!j) return false;
       if (j.status === 'queued') {
         j.status = 'stopped';
+        emit(j, 'status');
         bus.emit('any', publicJob(j));
         return true;
       }

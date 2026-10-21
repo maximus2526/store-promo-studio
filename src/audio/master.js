@@ -64,6 +64,10 @@ export function master(st, sr, flavour = 'clean', { fadeIn = 0.01, fadeOut = 0.4
   width(st, sr, M.width, { monoBelow: 120 });
   saturate(st, M.sat);
 
+  // drum/impact transients sit 6–9 dB over the body: shave the top few dB with a fast
+  // limiter first, so the main limiter can reach the target without pumping
+  const tpIn = truePeak(st);
+  limit(st, sr, { ceiling: tpIn - (M.transientShave ?? 4), lookahead: 1, release: 25 });
   // gain into the limiter: aim at the target, never push more than maxLimit dB
   const tp0 = truePeak(st);
   const gMax = M.ceiling - tp0 + M.maxLimit;
@@ -71,13 +75,22 @@ export function master(st, sr, flavour = 'clean', { fadeIn = 0.01, fadeOut = 0.4
   let out = null;
   let meas = -Infinity;
   let gr = 0;
-  for (let it = 0; it < 3; it++) {
-    out = scale(copy(st), dbToGain(gDb));
-    gr = limit(out, sr, { ceiling: M.ceiling, lookahead: 2, release: 80 }).maxGR;
-    meas = loudness(out, sr);
+  // under limiting, +1 dB in gives well under +1 dB of loudness: secant steps converge
+  // where plain "add the error" stalls short of the target
+  // Once the loud sections sit on the ceiling, more gain buys almost no loudness, only
+  // more limiting: stop there (below 0.25 dB per dB) and keep the previous, cleaner pass.
+  let prev = null;
+  for (let it = 0; it < 8; it++) {
+    const cur = scale(copy(st), dbToGain(gDb));
+    const curGr = limit(cur, sr, { ceiling: M.ceiling, lookahead: 2, release: 80 }).maxGR;
+    const curMeas = loudness(cur, sr);
+    const slope = prev && Math.abs(gDb - prev.g) > 1e-3 ? (curMeas - prev.m) / (gDb - prev.g) : 1;
+    if (prev && slope < 0.25) break;
+    [out, gr, meas] = [cur, curGr, curMeas];
     const err = M.lufs - meas;
-    if (Math.abs(err) < 0.25 || gDb >= gMax - 1e-6) break;
-    gDb = Math.min(gMax, gDb + err);
+    if (Math.abs(err) < 0.2 || (gDb >= gMax - 1e-6 && err > 0)) break;
+    prev = { g: gDb, m: meas };
+    gDb = Math.min(gMax, gDb + err / Math.min(1, Math.max(0.3, slope)));
   }
   st.L.set(out.L);
   st.R.set(out.R);
@@ -124,7 +137,7 @@ export function masterFilter(flavour = 'clean', { lufs = -14, stereo = true } = 
     `volume=${pre.toFixed(2)}dB`,
     ffBand({ type: 'highpass', f: M.hp }),
     ...[...tilt(M.tilt), ...M.eq].map(ffBand),
-    `acompressor=threshold=${C.threshold}dB:ratio=${C.ratio}:attack=${C.attack}:release=${C.release}:knee=${Math.min(8, Math.max(1, dbToGain(C.knee / 2))).toFixed(2)}:makeup=1`,
+    `acompressor=threshold=${C.threshold}dB:ratio=${C.ratio}:attack=${C.attack}:release=${C.release}:knee=${Math.min(8, Math.max(1, dbToGain(C.knee))).toFixed(2)}:makeup=1:detection=peak`,
     stereo && M.width !== 1 ? `extrastereo=m=${M.width}:c=false` : null,
     // approximate level after the comp, then push into the limiter like the JS chain
     `volume=${(M.lufs - REF_LUFS + Math.min(3, (C.ratio - 1) * 1.5)).toFixed(2)}dB`,

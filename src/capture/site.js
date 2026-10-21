@@ -229,8 +229,10 @@ export async function captureSite({ url, outDir, target = 1, light = false, log 
         if (saved) kit.logo = { ...(kit.logo || {}), ...saved, svg: undefined };
         else if (kit.logo) kit.logo = { ...kit.logo, file: null, svg: undefined };
         await writeFile(path.join(outDir, 'brand.json'), JSON.stringify(kit, null, 1));
-        layout.brandKit = { ...brandSummary(kit), logo: saved?.file || null };
-        log(`  · brand: ${layout.brandKit.colors?.primary || 'no accent'}${saved ? ` · ${saved.file} (${saved.source})` : ' · no logo'}${layout.brandKit.fonts?.display ? ` · ${layout.brandKit.fonts.heading || '?'} → ${layout.brandKit.fonts.display}` : ''}`);
+        // apple-touch icons and og:images are opaque squares/photos: as a mask they become a block
+        const logoOk = saved && !['icon', 'og-image'].includes(saved.source);
+        layout.brandKit = { ...brandSummary(kit), logo: logoOk ? saved.file : null };
+        log(`  · brand: ${layout.brandKit.colors?.primary || 'no accent'}${logoOk ? ` · ${saved.file} (${saved.source})` : ` · no logo${saved ? ` (only ${saved.source}, not used)` : ''}`}${layout.brandKit.fonts?.display ? ` · ${layout.brandKit.fonts.heading || '?'} → ${layout.brandKit.fonts.display}` : ''}`);
       } catch (e) {
         log(`  ! brand kit not extracted (${e.message.split('\n')[0]})`);
       }

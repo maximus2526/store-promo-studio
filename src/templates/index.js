@@ -140,9 +140,9 @@ export function applyTemplate(raw) {
   const c = tpl.copy[lang] || tpl.copy.en;
   const out = { ...raw };
   for (const k of ['mode', 'format', 'preset', 'style', 'music', 'motion', 'transition', 'textFx']) if (out[k] == null && tpl[k] != null) out[k] = tpl[k];
-  out.prompt ||= c.prompt;
+  out.prompt ||= raw.media?.title || c.prompt;
   out.headline = { kicker: raw.headline?.kicker, ...(raw.headline || {}), lines: raw.headline?.lines || c.headline };
-  out.lockup = { ...(raw.lockup || {}), tagline: raw.lockup?.tagline || c.tagline };
+  out.lockup = { ...(raw.lockup || {}), tagline: raw.lockup?.tagline || raw.media?.subtitle || c.tagline };
   if (!raw.features && c.features?.length) out.features = c.features;
   out.__templateCopy = true; // placeholders to fill once the site is known
   return out;
@@ -151,9 +151,13 @@ export function applyTemplate(raw) {
 export function fillTemplateCopy(config, vars) {
   if (!config.__templateCopy) return config;
   // a missing product falls back to the brand, a missing price just drops out
-  const v = { brand: vars.brand || '', product: vars.product || vars.brand || '', price: vars.price || '' };
+  const clamp = (x, n) => (x && x.length > n ? `${x.slice(0, n - 1).replace(/[\s,.;:–—-]+\S*$/, '')}…` : x);
+  const v = { brand: clamp(vars.brand || '', 32), product: clamp(vars.product || vars.brand || '', 32), price: vars.price || '' };
   const tidy = (x) => (typeof x === 'string' ? x.replace(/\s+([,.:;!?·—–-])(?=\s|$)/g, '$1').replace(/[·—–-]\s*$/, '').replace(/\s{2,}/g, ' ').trim() : Array.isArray(x) ? x.map(tidy) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, tidy(y)])) : x);
   for (const k of ['prompt', 'headline', 'lockup', 'features']) if (config[k]) config[k] = tidy(fill(config[k], v));
+  // a line that was only "{price}" is empty without a price: drop it rather than show a gap
+  if (Array.isArray(config.headline?.lines)) config.headline.lines = config.headline.lines.filter((x) => String(x || '').trim());
+  if (Array.isArray(config.features)) config.features = config.features.filter((x) => (typeof x === 'string' ? x.trim() : x));
   delete config.__templateCopy;
   return config;
 }

@@ -270,7 +270,9 @@ async function trackAnalysis() {
 async function prepare() {
   applyLookFlags(P.config);
   const A = await trackAnalysis().catch((e) => console.log(`  ! track analysis skipped: ${e.message.split('\n')[0]}`));
-  if (A?.bpm) {
+  const userBpm = typeof P.raw.music === 'object' && P.raw.music?.bpm;
+  if (A?.bpm && (A.confidence ?? 0) >= 0.3 && !userBpm) {
+    A.bpm = Math.min(180, Math.max(60, Math.round(A.bpm * 10) / 10)); // the preset validator's range
     // the cuts follow the track's tempo instead of the preset's
     const m = P.config.music;
     P.config.music = { ...(typeof m === 'object' && m ? m : { preset: m || undefined }), bpm: A.bpm };
@@ -367,9 +369,29 @@ async function audio() {
     preflight({ ffmpeg: true });
     await stat(own);
     const A = await trackAnalysis().catch(() => null);
-    const ss = A?.offset > 0.05 ? ['-ss', A.offset.toFixed(3)] : []; // start on the first downbeat
+    const D = timeline.DURATION;
+    const mf = masterFilter(flavour, A?.lufs != null ? { lufs: A.lufs } : {});
     console.log(`▶ Preparing soundtrack from ${rel(own)} (master: ${typeof flavour === 'string' ? flavour : 'custom'})…`);
-    await run(['-stream_loop', '-1', ...ss, '-i', own, '-t', String(timeline.DURATION), '-af', masterFilter(flavour, A?.lufs != null ? { lufs: A.lufs } : {}), '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', AUDIO]).done;
+    const bar = (4 * 60) / timeline.BPM;
+    const loopLen = A ? Math.floor((A.duration - A.offset) / bar) * bar : 0;
+    if (A && (A.confidence ?? 0) >= 0.3 && loopLen >= bar) {
+      // put a downbeat on the video's beat grid origin (the drop; 0 in media mode), then
+      // loop whole bars from the first downbeat so repeats stay on the grid
+      const origin = timeline.T.s2?.drop ?? 0;
+      const k = Math.max(0, Math.ceil((origin - A.offset) / bar - 1e-9));
+      const shift = A.offset + k * bar - origin; // track time at video t=0 (≥ 0)
+      const loopEnd = A.offset + loopLen;
+      const first = shift < loopEnd ? `[x]atrim=start=${shift.toFixed(4)}:end=${loopEnd.toFixed(4)},asetpts=PTS-STARTPTS[a];` : '';
+      const fc =
+        `[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[x][y];${first || '[x]anullsink;'}` +
+        `[y]atrim=start=${A.offset.toFixed(4)}:end=${loopEnd.toFixed(4)},asetpts=PTS-STARTPTS,aloop=loop=-1:size=${Math.round(loopLen * 48000)}[b];` +
+        `${first ? '[a][b]concat=n=2:v=0:a=1' : '[b]anull'},atrim=0:${D},asetpts=PTS-STARTPTS,${mf}`;
+      console.log(`  downbeat at ${origin.toFixed(2)} s (track from ${shift.toFixed(2)} s), loop ${loopLen.toFixed(2)} s = ${Math.round(loopLen / bar)} bars`);
+      await run(['-i', own, '-filter_complex', fc, '-t', String(D), '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', AUDIO]).done;
+    } else {
+      // tempo unknown: plain loop from the start
+      await run(['-stream_loop', '-1', '-i', own, '-t', String(D), '-af', mf, '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', AUDIO]).done;
+    }
   } else {
     console.log('▶ Synthesizing soundtrack…');
     const a = synthesize({ stems: o.stems });
@@ -399,7 +421,7 @@ async function audio() {
       `[1:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${delay}|${delay},highpass=f=70,acompressor=threshold=-20dB:ratio=3:attack=5:release=120,volume=${V.gain ?? 1.8},apad[v];` +
       `[v]asplit=2[vk][vm];[0:a]volume=${music}[m];` +
       '[m][vk]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=350[md];' +
-      `[md][vm]amix=inputs=2:duration=first:normalize=0,${masterFilter(flavour)}`,
+      '[md][vm]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.84:attack=2:release=80:level=disabled',
       '-t', String(timeline.DURATION), '-ar', '48000', '-c:a', 'pcm_s16le', tmp,
     ]).done;
     await rename(tmp, AUDIO);
@@ -453,9 +475,18 @@ async function mux() {
     p.stderr.on('data', (d) => (err += d));
     p.on('close', (c) => (c === 0 ? resolve(JSON.parse(err.slice(err.lastIndexOf('{'), err.lastIndexOf('}') + 1))) : reject(new Error(err))));
   });
-  const ln = `loudnorm=${target}:measured_I=${measured.input_i}:measured_TP=${measured.input_tp}:measured_LRA=${measured.input_lra}:measured_thresh=${measured.input_thresh}:offset=${measured.target_offset}:linear=true`;
+  // A mastered mix only needs a plain gain. loudnorm's "linear" quietly turns into a
+  // dynamic AGC when the gain would break the true-peak ceiling, so do the linear part
+  // ourselves and keep loudnorm for mixes that are far off (unmastered voice, raw tracks).
+  const I = +measured.input_i;
+  const TP = +measured.input_tp;
+  const gain = Math.min(-14 - I, -1.1 - TP);
+  const linear = Number.isFinite(gain) && -14 - (I + gain) <= 3;
+  const ln = linear
+    ? `volume=${gain.toFixed(2)}dB`
+    : `loudnorm=${target}:measured_I=${measured.input_i}:measured_TP=${measured.input_tp}:measured_LRA=${measured.input_lra}:measured_thresh=${measured.input_thresh}:offset=${measured.target_offset}:linear=true`;
   await mkdir(path.dirname(OUTFILE), { recursive: true });
-  console.log(`▶ Muxing ${rel(track)} (${measured.input_i} → -14 LUFS) → ${rel(OUTFILE)}`);
+  console.log(`▶ Muxing ${rel(track)} (${I} LUFS, ${TP} dBTP → ${linear ? `${(I + gain).toFixed(1)} LUFS, gain ${gain.toFixed(1)} dB` : '-14 LUFS via loudnorm'}) → ${rel(OUTFILE)}`);
   await run([
     // a partial render (--from) gets the matching slice of the soundtrack
     '-i', VIDEO, ...(from > 0 ? ['-ss', String(from)] : []), '-i', track, '-map', '0:v:0', '-map', '1:a:0',
@@ -645,6 +676,9 @@ async function generate() {
     const manifest = JSON.parse(await readFile(path.join(outDir, 'manifest.json'), 'utf8'));
     const inputs = manifest.items.map((it) => path.join(outDir, it.file));
     const name = `${P.config.name}-media`;
+    // template copy still has {brand}/{product}: fill it from the capture (if any) before reuse
+    const site0 = (await readLayouts())?.[0];
+    fillTemplateCopy(P.config, { brand: P.config.brand.name, product: site0?.product?.title, price: site0?.product?.price });
     const r = await importMedia({
       inputs, workDir: path.join(ROOT, 'work', name), name,
       format: P.config.format?.name || 'reels', title: P.config.lockup?.title || P.config.name, subtitle: P.config.lockup?.tagline, url: P.config.sites?.[0]?.url, force: true,
@@ -665,13 +699,16 @@ async function studio() {
 async function direct() {
   const { direct: run, applyDirectorPatch } = await import('./src/director/index.js');
   const sites = (await readLayouts()) || [];
-  const r = await run({ config: { ...P.raw, ...(o.prompt ? { prompt: o.prompt } : {}) }, sites, provider: o.provider || 'auto', model: o.model, root: ROOT });
+  // the template may decide mode/format: the director must see them
+  const config = { ...applyTemplate(P.raw), mode: P.config.mode, format: P.config.format.name, ...(o.prompt ? { prompt: o.prompt } : {}) };
+  delete config.__templateCopy;
+  const r = await run({ config, sites, provider: o.provider || 'auto', model: o.model, root: ROOT });
   console.log(`▶ Director: ${r.provider}${r.model ? ` · ${r.model}` : ''}${r.niche ? ` · niche ${r.niche}` : ''}`);
   if (r.fallback) console.log(`  ! ${r.fallback.from} failed (${r.fallback.error}) — offline suggestion`);
   if (r.rationale) console.log(`  ${r.rationale}`);
   console.log(JSON.stringify(r.patch, null, 2));
-  if (!o.yes) return console.log(`\nNothing changed. Apply with: node cli.js direct ${P.config.name} --yes`);
-  const raw = applyDirectorPatch(P.raw, r.patch);
+  if (!o.yes) return console.log(`\nNothing changed. Apply with: node cli.js direct ${P.config.name} --yes  (values you set keep priority; --force overwrites them)`);
+  const raw = applyDirectorPatch(P.raw, r.patch, { force: o.force });
   resolveConfig(raw);
   await writeFile(P.file, JSON.stringify(raw, null, 2) + '\n');
   console.log(`✓ ${rel(P.file)} updated`);

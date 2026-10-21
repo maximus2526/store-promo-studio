@@ -149,6 +149,10 @@ The director reads the prompt, the captured site and the product. It suggests a 
 | `heuristic` | Nothing: picks the niche from keywords and uses the template copy |
 | `auto` | The default: the first provider that is ready |
 
+Values the project already sets keep priority: `--yes` only fills what is missing, and `--force` overwrites them. In Studio you tick which fields to apply; fields the project already sets start unticked.
+
+Copy priority: defaults < site copy < template < director < your own values. A template's campaign copy (for example Black Friday headlines) is chosen on purpose, so it wins over the generic copy taken from the site, while `{brand}`, `{product}` and `{price}` are filled from the capture.
+
 Keys can also go into `providers.local.json` (git-ignored) under `anthropic`, `openai`, `llmBaseUrl` and `llmModel`.
 
 ## Brand kit
@@ -156,7 +160,7 @@ Keys can also go into `providers.local.json` (git-ignored) under `anthropic`, `o
 Capturing the main store also saves its brand kit to `work/<name>/site0/`:
 
 - `brand.json`: colors (Woodmart CSS variables, buttons, header, links, `theme-color`) and fonts
-- `logo.svg` or `logo.png`: the site logo; SVGs are cleaned of scripts and external links
+- `logo.svg` or `logo.png`: the header logo. SVGs are cleaned of scripts, external links and animation (frames must not depend on the clock), and their CSS colors are baked in. A site icon or og:image is never used as the logo; without a real logo the video keeps the text watermark
 
 The `brand` style uses the kit: the brand accent (adjusted for contrast on the dark background), fonts matched to the bundled ones, and the logo in the watermark and on the end card. The `auto` style uses it too. To hide the logo, set `"style": { "preset": "brand", "logo": false }`. Projects captured before this feature need a recapture (`node cli.js capture my-store --recapture`).
 
@@ -166,7 +170,9 @@ The synth mixes on separate buses (drums, bass, music, fx, ui) with EQ, compress
 
 - `node cli.js audio my-store --stems` also writes `work/my-store/stems/{drums,bass,music,fx,ui}.wav` (32-bit float, before the master).
 - **Your own track** (`"audio": { "track": "music.mp3" }`, or the music in a media project): the CLI detects the tempo and the first downbeat, the cuts follow that tempo, the track starts on the downbeat, and it is mastered with the same flavour. Set `"audio": { "sync": false }` to keep the preset tempo.
-- **Voiceover**: the mix of voice and ducked music goes through the same master chain.
+- **Own track sync**: when the tempo is detected with confidence, a downbeat lands on the video's drop (0 s in media mode), and the track loops in whole bars from its first downbeat, so repeats stay on the beat. An explicit `"music": { "bpm": … }` is never overridden.
+- **Voiceover**: the music is mastered before the voice goes on top; the mix then only gets a peak limiter.
+- **Final loudness** (`mux`): a mastered mix gets a plain gain toward −14 LUFS that never goes above −1.1 dBTP (synth presets end around −15.5 to −16.5 LUFS, which is where they stay clean). Mixes more than 3 LU short of −14 go through loudnorm instead.
 
 ## Presets and assets
 

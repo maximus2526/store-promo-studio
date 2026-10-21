@@ -2,7 +2,7 @@
 // Talks to src/studio/server.js; every heavy action is a CLI job in the queue.
 
 const app = document.getElementById('app');
-const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const fmtDate = (ms) => (ms ? new Date(ms).toLocaleString('uk-UA', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 const fmtSize = (b) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`);
 const fmtSecs = (s) => (s == null ? '—' : s < 60 ? `${s.toFixed(1)} с` : `${Math.floor(s / 60)} хв ${Math.round(s % 60)} с`);
@@ -15,8 +15,21 @@ let cleanups = [];
 const onLeave = (fn) => cleanups.push(fn);
 const get = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
 
+const OFFLINE = 'Студія не відповідає: сервер зупинено. Запустіть node cli.js studio — сторінка підхопиться сама.';
+function setOffline(off) {
+  const el = document.getElementById('offline');
+  if (el) el.hidden = !off;
+  document.body.classList.toggle('is-offline', off);
+}
 async function api(method, url, body) {
-  const r = await fetch(`/api${url}`, { method, headers: { 'content-type': 'application/json', 'x-studio': '1' }, body: body ? JSON.stringify(body) : undefined });
+  let r;
+  try {
+    r = await fetch(`/api${url}`, { method, headers: { 'content-type': 'application/json', 'x-studio': '1' }, body: body ? JSON.stringify(body) : undefined });
+  } catch {
+    setOffline(true); // network error: the server is not running
+    heartbeat?.onerror?.();
+    throw new Error(OFFLINE);
+  }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
   return d;
@@ -32,7 +45,7 @@ const guard = (fn) => async (...a) => {
   try {
     return await fn(...a);
   } catch (e) {
-    toast(e.message, true);
+    if (e.message !== OFFLINE) toast(e.message, true);
   }
 };
 
@@ -52,7 +65,7 @@ async function runJob(project, command, args = [], extra = {}) {
 function jobHtml(j) {
   const pct = j.progress ? Math.round((j.progress.done / j.progress.total) * 100) : j.status === 'done' ? 100 : 0;
   const prog = j.progress ? ` · ${j.progress.done}/${j.progress.total} кадрів · ${j.progress.fps} fps` : '';
-  return `<div class="job" data-job="${j.id}">
+  return `<div class="job" data-job="${j.id}" ${['queued', 'running'].includes(j.status) ? 'data-live="1"' : ''}>
     <div class="row"><b>${esc(j.label)}</b><span class="st-${j.status}">${esc(j.status)}</span><span class="hint">${fmtDate(j.startedAt)}${prog}</span>
       <span class="grow"></span>
       ${['queued', 'running'].includes(j.status) ? `<button class="btn small danger" data-stop="${j.id}">⏹ Стоп</button>` : ''}
@@ -67,16 +80,19 @@ function bindJobs(root, onDone) {
     pre.hidden = !pre.hidden;
     pre.scrollTop = 1e9;
   }));
-  root.querySelectorAll('[data-job]').forEach((el) => watch(el.dataset.job, el, onDone));
+  // finished jobs need no stream (and their first status event would re-fire onDone)
+  root.querySelectorAll('[data-job]').forEach((el) => el.dataset.live && watch(el.dataset.job, el, onDone));
 }
 function watch(id, el, onDone) {
   if (watchers.has(id)) watchers.get(id).close();
   const es = new EventSource(`/api/jobs/${id}/events`);
   watchers.set(id, es);
+  let seenLive = false;
   es.onmessage = (e) => {
     const ev = JSON.parse(e.data);
     if (!document.body.contains(el)) return es.close();
     const j = ev.job;
+    if (['queued', 'running'].includes(j.status)) seenLive = true;
     if (ev.type === 'line') {
       const pre = el.querySelector('pre');
       pre.textContent += `${pre.textContent ? '\n' : ''}${ev.data}`;
@@ -91,17 +107,41 @@ function watch(id, el, onDone) {
       el = fresh;
       if (['done', 'failed', 'stopped'].includes(j.status)) {
         es.close();
-        if (j.status === 'done') onDone?.(j);
+        watchers.delete(id);
+        if (j.status === 'done' && seenLive) onDone?.(j);
       }
     }
   };
 }
-// global queue badge
-new EventSource('/api/events').onmessage = async () => {
+// global queue badge + server heartbeat. A refused connection makes the browser give
+// up on the EventSource, so while offline we probe the API and reconnect ourselves.
+let heartbeat = null;
+let probe = null;
+const updateBadge = async () => {
   const jobs = await api('GET', '/jobs').catch(() => []);
   const n = jobs.filter((j) => ['queued', 'running'].includes(j.status)).length;
   document.getElementById('queue-badge').textContent = n || '';
 };
+function connectHeartbeat() {
+  heartbeat?.close();
+  heartbeat = new EventSource('/api/events');
+  heartbeat.onmessage = updateBadge;
+  heartbeat.onerror = () => {
+    setOffline(true); // a blip recovers on the first probe, 3 s later
+    probe ||= setInterval(async () => {
+      const ok = await fetch('/api/jobs', { cache: 'no-store' }).then((r) => r.ok, () => false);
+      if (!ok) return;
+      clearInterval(probe);
+      probe = null;
+      setOffline(false);
+      CAT = null;
+      connectHeartbeat();
+      startComfyChip();
+      route();
+    }, 3000);
+  };
+}
+connectHeartbeat();
 
 // ── small widgets ───────────────────────────────────────────────────────
 const swatch = (s) => (s ? `<span class="sw"><i style="background:${esc(s.accent)}"></i><i style="background:${esc(s.accent2)}"></i><i style="background:${esc(s.ink)}"></i></span>` : '');
@@ -265,6 +305,7 @@ function previewUrl(p, look = {}) {
 async function tabLook(el, p, C, reload) {
   const raw = p.raw;
   const draft = { template: raw.template || '', preset: raw.preset || '', style: typeof raw.style === 'string' ? raw.style : '', music: typeof raw.music === 'string' ? raw.music : '', motion: typeof raw.motion === 'string' ? raw.motion : '', transition: raw.transition || '', textFx: raw.textFx || '', quality: typeof raw.quality === 'string' ? raw.quality : '' };
+  const touched = new Set();
   const canPreview = p.prepared && (p.captured || p.mode === 'media');
   el.innerHTML = `<div class="split">
     <div><div class="preview ${esc(p.format)}">${canPreview ? `<iframe id="pv" src="${previewUrl(p, draft)}"></iframe>` : p.captured || p.mode === 'media' ? '<div class="empty">Прев’ю ще не підготовлене<br><br><button class="btn" id="pv-prep">Підготувати прев’ю</button></div>' : '<div class="empty">Прев’ю з’явиться після захоплення сайту</div>'}</div>
@@ -287,13 +328,17 @@ async function tabLook(el, p, C, reload) {
   const refresh = () => pv && (pv.src = previewUrl(p, draft));
   for (const k of ['preset', 'style', 'music', 'motion', 'transition', 'textFx', 'quality']) bindPicker(el.querySelector(`#pk-${k}`), (v) => {
     draft[k] = v;
-    if (k === 'preset') ['style', 'music', 'motion', 'transition', 'textFx'].forEach((x) => (draft[x] = ''));
+    touched.add(k);
+    // a new niche bundle resets the parts it bundles, unless the user picked them by hand already
+    if (k === 'preset') ['style', 'music', 'motion', 'transition', 'textFx'].forEach((x) => typeof raw[x] === 'string' && !touched.has(x) && ((draft[x] = ''), touched.add(x)));
     refresh();
   });
-  el.querySelector('#tpl').onchange = (e) => (draft.template = e.target.value);
+  el.querySelector('#tpl').onchange = (e) => ((draft.template = e.target.value), touched.add('template'));
   el.querySelector('#save').onclick = guard(async () => {
     const patch = {};
-    for (const [k, v] of Object.entries(draft)) patch[k] = v || null; // null removes the key
+    // only keys the user touched: an untouched custom object (e.g. a tuned style) must survive
+    for (const k of touched) patch[k] = draft[k] || null; // '' → null removes the key
+    if (!touched.size) return toast('Нічого не змінено');
     await api('POST', `/projects/${p.name}/patch`, { patch });
     toast('Вигляд збережено');
     if (p.captured || p.mode === 'media') runJob(p.name, 'prepare');
@@ -306,7 +351,7 @@ async function tabDirector(el, p, C, reload) {
   const providers = C.director || [];
   el.innerHTML = `<div class="split"><div class="card">
       <h2>LLM-режисер</h2><p class="hint">Аналізує сайт, бренд і ваш промпт і пропонує шаблон, вигляд, тексти бейджів, заголовки, хук, CTA та хештеги. Нічого не змінює, поки ви не натиснете «Застосувати».</p>
-      <div class="grid g2"><label class="f"><span>Провайдер</span><select id="d-prov">${providers.map((x) => `<option value="${esc(x.name)}" >${esc(x.label || x.name)}${x.ready ? '' : ' (не налаштовано)'}</option>`).join('') || '<option value="heuristic">heuristic</option>'}</select></label>
+      <div class="grid g2"><label class="f"><span>Провайдер</span><select id="d-prov">${providers.map((x) => `<option value="${esc(x.name)}" ${x === providers.find((y) => y.ready) ? 'selected' : ''}>${esc(x.label || x.name)}${x.ready ? '' : ' (не налаштовано)'}</option>`).join('') || '<option value="heuristic">heuristic</option>'}</select></label>
       <label class="f"><span>Модель (необов'язково)</span><input type="text" id="d-model" placeholder="за замовчуванням" list="d-models" /><datalist id="d-models">${providers.flatMap((x) => x.models || []).map((m) => `<option value="${esc(m)}">`).join('')}</datalist></label></div>
       <label class="f"><span>Побажання режисерові</span><textarea id="d-prompt">${esc(p.raw.prompt || '')}</textarea></label>
       <button class="btn primary" id="d-go">Запропонувати</button></div>
@@ -317,10 +362,18 @@ async function tabDirector(el, p, C, reload) {
     const r = await api('POST', `/projects/${p.name}/direct`, { provider: el.querySelector('#d-prov').value, model: el.querySelector('#d-model').value || undefined, prompt: el.querySelector('#d-prompt').value });
     out.innerHTML = `<h2>Пропозиція <span class="hint">${esc(r.provider || '')} ${esc(r.model || '')}</span></h2>
       ${r.fallback ? `<p class="hint">⚠ ${esc(r.fallback.from)} не відповів (${esc(r.fallback.error || '')}), це офлайн-пропозиція.</p>` : ''}${r.niche ? `<p class="hint">Ніша: ${esc(r.niche)}</p>` : ''}
-      ${r.rationale ? `<p>${esc(r.rationale)}</p>` : ''}<pre class="json">${esc(JSON.stringify(r.patch, null, 2))}</pre>
-      <div class="row"><button class="btn primary" id="d-apply">Застосувати</button><span class="hint">Запише ці значення в проєкт (ваші інші налаштування збережуться).</span></div>`;
+      ${r.rationale ? `<p>${esc(r.rationale)}</p>` : ''}
+      <table class="t">${Object.entries(r.patch || {}).filter(([, v]) => v != null).map(([k, v]) => {
+        const mine = p.raw[k] !== undefined;
+        const show = (x) => (typeof x === 'string' ? x : JSON.stringify(x, null, 1));
+        return `<tr><td><label><input type="checkbox" data-dk="${esc(k)}" ${mine ? '' : 'checked'} /> <b>${esc(k)}</b></label>${mine ? '<div class="hint">у проєкті вже є своє</div>' : ''}</td>
+          <td><div class="hint" style="white-space:pre-wrap">${esc(show(v))}</div>${mine ? `<div class="hint" style="white-space:pre-wrap;opacity:.6">зараз: ${esc(show(p.raw[k]))}</div>` : ''}</td></tr>`;
+      }).join('')}</table>
+      <div class="row" style="margin-top:10px"><button class="btn primary" id="d-apply">Застосувати вибране</button><span class="hint">Позначені поля замінять значення в проєкті; решта лишиться як є.</span></div>`;
     out.querySelector('#d-apply').onclick = guard(async () => {
-      await api('POST', `/projects/${p.name}/patch`, { patch: r.patch });
+      const only = [...out.querySelectorAll('[data-dk]:checked')].map((c) => c.dataset.dk);
+      if (!only.length) return toast('Нічого не вибрано');
+      await api('POST', `/projects/${p.name}/apply-director`, { patch: r.patch, only });
       toast('Пропозицію застосовано');
       if (p.captured || p.mode === 'media') runJob(p.name, 'prepare');
       location.hash = `#/p/${p.name}/look`;
@@ -347,34 +400,50 @@ function setPath(obj, p, v) {
   o[keys.at(-1)] = v;
 }
 function tabCopy(el, p, C, reload) {
-  const src = p.resolved;
-  const val = (k) => {
-    const v = get(src, k);
-    return typeof v === 'object' && v ? v.label || '' : v ?? '';
-  };
-  el.innerHTML = `<div class="card"><p class="hint">Порожні поля беруться автоматично з сайту й шаблону. Те, що ви збережете, стає явним значенням проєкту.</p>
-    <div class="grid g2">${COPY_FIELDS.map(([k, l, t]) => `<label class="f"><span>${esc(l)}</span>${t === 'textarea' ? `<textarea data-k="${k}">${esc(val(k))}</textarea>` : `<input type="text" data-k="${k}" value="${esc(val(k))}" />`}</label>`).join('')}</div>
-    <label class="f"><span><input type="checkbox" id="psi" ${src.pagespeed?.enabled !== false ? 'checked' : ''} /> Показувати картку PageSpeed (цифри: ${esc((src.pagespeed?.scores || []).join(', '))})</span></label>
+  // shown: the project's own value, else what the video uses now (site + template), else defaults
+  const shown = p.effective || p.resolved;
+  const label = (x) => (x && typeof x === 'object' ? x.label ?? x.text ?? '' : x ?? '');
+  const text = (v) => (Array.isArray(v) ? v.map(label).join(', ') : label(v));
+  const own = (k) => get(p.raw, k);
+  const val = (k) => text(own(k) !== undefined ? own(k) : get(shown, k));
+  const ARRAYS = ['features', 'headline.lines', 'terminal.todos'];
+  const LISTS = ['social.hashtags', 'social.links']; // edited as comma-separated text
+  el.innerHTML = `<div class="card"><p class="hint">Поля показують те, що зараз у відео. Позначені <b>●</b> — ваші значення; решта береться з сайту й шаблону. Очистіть поле, щоб повернути автоматичне значення.</p>
+    <div class="grid g2">${COPY_FIELDS.map(([k, l, t]) => {
+      const mine = own(k) !== undefined || ARRAYS.some((a) => k.startsWith(`${a}.`) && own(a) !== undefined);
+      return `<label class="f"><span>${esc(l)}${mine ? ' <b class="st-done">●</b>' : ''}</span>${t === 'textarea' ? `<textarea data-k="${k}">${esc(val(k))}</textarea>` : `<input type="text" data-k="${k}" value="${esc(val(k))}" />`}</label>`;
+    }).join('')}</div>
+    <label class="f"><span><input type="checkbox" id="psi" ${shown.pagespeed?.enabled !== false ? 'checked' : ''} /> Показувати картку PageSpeed (цифри: ${esc((shown.pagespeed?.scores || []).join(', '))})</span></label>
     <div class="row"><button class="btn primary" id="save">Зберегти тексти</button></div></div>`;
   el.querySelector('#save').onclick = guard(async () => {
     const patch = {};
-    el.querySelectorAll('[data-k]').forEach((i) => {
-      const k = i.dataset.k;
-      if (i.value !== String(val(k))) setPath(patch, k, i.value);
-    });
-    patch.pagespeed = { enabled: el.querySelector('#psi').checked };
-    // arrays must be written whole (deep-merge replaces arrays)
-    for (const arr of ['features', 'headline.lines', 'terminal.todos']) {
-      const part = get(patch, arr);
-      if (part) {
-        const full = [...(get(src, arr) || [])].map((x) => (typeof x === 'object' ? x.label : x));
-        part.forEach((v, i) => v !== undefined && (full[i] = v));
-        setPath(patch, arr, full.filter((x) => x !== undefined));
-      }
+    const edits = {};
+    el.querySelectorAll('[data-k]').forEach((i) => i.value !== val(i.dataset.k) && (edits[i.dataset.k] = i.value.trim()));
+    for (const [k, v] of Object.entries(edits)) {
+      const arr = ARRAYS.find((a) => k.startsWith(`${a}.`));
+      if (arr) continue; // arrays are rebuilt whole below
+      if (LISTS.includes(k)) setPath(patch, k, v ? v.split(',').map((x) => x.trim()).filter(Boolean) : null);
+      else setPath(patch, k, v || null); // empty → back to automatic
     }
+    for (const arr of ARRAYS) {
+      const keys = Object.keys(edits).filter((k) => k.startsWith(`${arr}.`));
+      if (!keys.length) continue;
+      // start from the project's own items (objects keep their other fields), else what the video shows now
+      const base = (own(arr) || get(shown, arr) || []).map((x) => (x && typeof x === 'object' ? { ...x } : x));
+      for (const k of keys) {
+        const i = +k.split('.').pop();
+        const v = edits[k];
+        base[i] = base[i] && typeof base[i] === 'object' ? { ...base[i], label: v } : v;
+      }
+      const items = base.filter((x) => label(x) !== '');
+      setPath(patch, arr, items.length ? items : null);
+    }
+    const psi = el.querySelector('#psi').checked;
+    if (psi !== (shown.pagespeed?.enabled !== false)) patch.pagespeed = { enabled: psi };
+    if (!Object.keys(patch).length) return toast('Нічого не змінено');
     await api('POST', `/projects/${p.name}/patch`, { patch });
     toast('Тексти збережено');
-    if (p.captured || p.mode === 'media') runJob(p.name, 'prepare');
+    if (p.captured || p.mode === 'media') watchDone((await runJob(p.name, 'prepare')).id, reload);
   });
 }
 
@@ -419,7 +488,7 @@ function tabAssets(el, p, C, reload) {
   syncComfy();
   api('GET', '/comfy/workflows').then((w) => ((workflows = w), syncComfy())).catch(() => {});
   el.querySelector('#g-go').onclick = guard(async () => {
-    const args = ['--provider', prov.value, '--kind', kind.value, '--prompt', el.querySelector('#g-prompt').value, '--aspect', el.querySelector('#g-aspect').value, '--count', el.querySelector('#g-count').value];
+    const args = ['--provider', prov.value, '--kind', kind.value, `--prompt=${el.querySelector('#g-prompt').value}`, '--aspect', el.querySelector('#g-aspect').value, '--count', el.querySelector('#g-count').value];
     const m = el.querySelector('#g-model').value;
     if (m) args.push('--model', m);
     if (kind.value === 'video') args.push('--duration', el.querySelector('#g-dur').value);
@@ -507,6 +576,7 @@ async function tabPublish(el, p, C, reload) {
       <div class="card"><h2>Результати</h2>${Object.keys(res).length ? `<table class="t">${Object.entries(res).map(([k, r]) => `<tr><td><b>${esc(k)}</b></td><td><span class="pill ${r.ok ? 'ok' : 'bad'}">${r.ok ? (r.dryRun ? 'пробний' : r.skipped ? 'вже опубліковано' : 'опубліковано') : 'помилка'}</span></td><td class="hint">${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a>` : esc(r.error || r.reason || r.at || '')}</td></tr>`).join('')}</table>` : '<div class="hint">Ще не публікувалось</div>'}</div></div></div>`;
   const chosen = () => [...el.querySelectorAll('[data-pf]:checked')].map((c) => c.dataset.pf).join(',');
   const args = (yes) => {
+    if (!chosen()) throw new Error('Оберіть хоча б одну платформу');
     const a = ['--platforms', chosen()];
     const vu = el.querySelector('#vu').value;
     if (vu) a.push('--video-url', vu);
@@ -516,7 +586,7 @@ async function tabPublish(el, p, C, reload) {
   };
   el.querySelector('#kit').onclick = guard(async () => watchDone((await runJob(p.name, 'social')).id, reload));
   el.querySelector('#dry').onclick = guard(async () => watchDone((await runJob(p.name, 'publish', args(false))).id, reload));
-  el.querySelector('#go').onclick = () => modal(`<h2>Опублікувати «${esc(p.name)}»?</h2><p>Платформи: <b>${esc(chosen() || '—')}</b>. Відео буде завантажено від вашого імені. Введіть <b>publish</b>, щоб підтвердити.</p>
+  el.querySelector('#go').onclick = () => !chosen() ? toast('Оберіть хоча б одну платформу', true) : modal(`<h2>Опублікувати «${esc(p.name)}»?</h2><p>Платформи: <b>${esc(chosen() || '—')}</b>. Відео буде завантажено від вашого імені. Введіть <b>publish</b>, щоб підтвердити.</p>
       <input type="text" id="cf" /><div class="row" style="margin-top:12px"><span class="grow"></span><button class="btn" data-close>Скасувати</button><button class="btn danger" id="ok">Опублікувати</button></div>`,
   (m, close) => {
     m.querySelector('[data-close]').onclick = close;
@@ -572,10 +642,12 @@ function comfyLive(box, { compact = false } = {}) {
 }
 
 // header chip: ComfyUI busy / idle, visible on every page
-(function comfyChip() {
+let chipStream = null;
+function startComfyChip() {
   const chip = document.getElementById('comfy-chip');
   if (!chip) return;
-  const es = new EventSource('/api/comfy/events');
+  chipStream?.close();
+  const es = (chipStream = new EventSource('/api/comfy/events'));
   es.onmessage = (e) => {
     const ev = JSON.parse(e.data);
     if (ev.type !== 'state') return;
@@ -585,7 +657,8 @@ function comfyLive(box, { compact = false } = {}) {
     chip.textContent = !st.connected ? 'ComfyUI ○' : r ? `ComfyUI ${r.max ? Math.round((r.value / r.max) * 100) : 0}%${st.queueRemaining > 1 ? ` +${st.queueRemaining - 1}` : ''}` : 'ComfyUI ●';
     chip.title = st.connected ? (r ? `${r.nodeType || 'вузол ' + r.node}: ${r.value}/${r.max}` : 'ComfyUI вільний') : `ComfyUI недоступний (${st.base})`;
   };
-})();
+}
+startComfyChip();
 
 async function viewSystem() {
   app.innerHTML = `<h1>Система</h1><p class="sub">Стан машини, черги студії й локальних AI-серверів. Оновлюється кожні 5 секунд.</p>
@@ -714,7 +787,7 @@ async function route() {
     else if (a === 'system') await viewSystem();
     else await viewProjects();
   } catch (e) {
-    app.innerHTML = `<div class="empty">Помилка: ${esc(e.message)}</div>`;
+    app.innerHTML = e.message === OFFLINE ? `<div class="empty">${esc(OFFLINE)}</div>` : `<div class="empty">Помилка: ${esc(e.message)}</div>`;
   }
 }
 addEventListener('hashchange', route);
