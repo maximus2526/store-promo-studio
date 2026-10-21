@@ -1,4 +1,5 @@
 import { resolvePresets } from './presets/index.js';
+import { applyTemplate } from './templates/index.js';
 
 // Project configs: defaults + derivation, so a project can be as small as
 // { "prompt": "…", "sites": [{ "url": "https://…" }] }.
@@ -159,6 +160,7 @@ export function slug(input) {
 }
 
 export function resolveConfig(raw) {
+  raw = applyTemplate(raw); // a template only fills keys the project leaves unset
   const mode = raw?.mode === 'product' ? 'product' : raw?.mode === 'media' ? 'media' : 'store';
   const prompt = raw?.prompt || (mode === 'media' ? raw?.media?.title : null);
   if (!prompt) throw new Error('config: "prompt" is required');

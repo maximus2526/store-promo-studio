@@ -130,7 +130,8 @@ async function loadProject() {
   // decode every capture up front so no frame is grabbed before an image paints
   const files = [...mainAssets(sites[0]).map((n) => `${sites[0].base}${n}.png`), ...sites.slice(1).map((s) => `${s.base}page.png`)];
   const productFiles = (sites[0].product?.images || []).map((name) => `${sites[0].base}${name}`);
-  await decodeAll([...files, ...productFiles]);
+  const logo = timeline.PRESETS.style?.logo ? [timeline.PRESETS.style.logo] : []; // brand-kit logo (watermark is a CSS mask)
+  await decodeAll([...files, ...productFiles, ...logo]);
   return { ...sites[0], extras: sites.slice(1) };
 }
 

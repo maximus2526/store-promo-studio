@@ -1,8 +1,9 @@
 // Scene 1 (0.0–3.2s): Claude Code terminal. Mirrors the real CLI: the prompt
 // is typed into the input box, moves into the transcript on Enter, a spinner
 // runs while Claude replies, calls the woodmart MCP and ticks off its todos.
-import { T, COMMAND, CONFIG, typeTimes } from '../timeline.js';
+import { T, COMMAND, CONFIG, PRESETS, typeTimes } from '../timeline.js';
 import { el, css, show, prog, ease, lerp, $, $$ } from './lib.js';
+import { watermarkLogo } from '../brand/logo.js';
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const call = (server, c) =>
@@ -26,13 +27,15 @@ export function build(stage) {
   const FEED = feedRows(tcfg);
   const TODOS = (tcfg.todos || []).slice(0, 4);
   const cwd = tcfg.cwd || '~/project';
+  // brand logo replaces the text watermark when the style carries one
+  const LOGO = watermarkLogo(PRESETS.style);
   const root = el(
     'div',
     'scene s1',
     `
     <div class="s1-sky"></div>
     <div class="s1-gridwrap"><div class="s1-grid floor"></div><div class="s1-grid ceil"></div></div>
-    <div class="s1-watermark">${esc(CONFIG.brand?.watermark || CONFIG.brand?.name || "")}<i>.</i></div>
+    ${LOGO ? `<div class="s1-watermark s1-wm-logo">${LOGO}</div>` : `<div class="s1-watermark">${esc(CONFIG.brand?.watermark || CONFIG.brand?.name || "")}<i>.</i></div>`}
     <div class="s1-cam">
       <div class="term">
         <div class="term-bar"><i></i><i></i><i></i><span>claude — ${esc(cwd)}</span></div>
@@ -92,10 +95,17 @@ export function build(stage) {
       const gy = (t * 140) % 90;
       grids.forEach((g, i) => css(g, { backgroundPosition: `0 ${i ? -gy : gy}px` }));
       const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
-      css(mark, {
-        opacity: String(0.22 + 0.14 * pulse),
-        textShadow: `0 0 ${30 + 40 * pulse}px rgba(var(--accent-rgb),${0.35 + 0.3 * pulse})`,
-      });
+      if (LOGO) {
+        css(mark, {
+          opacity: String(0.13 + 0.07 * pulse),
+          filter: `drop-shadow(0 0 ${18 + 26 * pulse}px rgba(var(--accent-rgb),${0.3 + 0.25 * pulse}))`,
+        });
+      } else {
+        css(mark, {
+          opacity: String(0.22 + 0.14 * pulse),
+          textShadow: `0 0 ${30 + 40 * pulse}px rgba(var(--accent-rgb),${0.35 + 0.3 * pulse})`,
+        });
+      }
       css(sky, { opacity: String(0.7 + 0.3 * pulse) });
 
       // terminal in / out

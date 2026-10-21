@@ -4,6 +4,7 @@
 import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { extractBrandKit, saveLogo, brandSummary } from '../brand/extract.js';
 
 const W = 1480;
 const H = 828;
@@ -218,6 +219,22 @@ export async function captureSite({ url, outDir, target = 1, light = false, log 
       }, rect.toString()),
     );
     layout.height = Math.min(layout.height, MAX_SHOT);
+
+    // brand kit (main store only): logo file, Woodmart CSS vars, colours, fonts
+    if (!light) {
+      try {
+        log('  · brand kit');
+        const kit = await page.evaluate(extractBrandKit);
+        const saved = await saveLogo(page, kit, outDir).catch(() => null);
+        if (saved) kit.logo = { ...(kit.logo || {}), ...saved, svg: undefined };
+        else if (kit.logo) kit.logo = { ...kit.logo, file: null, svg: undefined };
+        await writeFile(path.join(outDir, 'brand.json'), JSON.stringify(kit, null, 1));
+        layout.brandKit = { ...brandSummary(kit), logo: saved?.file || null };
+        log(`  · brand: ${layout.brandKit.colors?.primary || 'no accent'}${saved ? ` · ${saved.file} (${saved.source})` : ' · no logo'}${layout.brandKit.fonts?.display ? ` · ${layout.brandKit.fonts.heading || '?'} → ${layout.brandKit.fonts.display}` : ''}`);
+      } catch (e) {
+        log(`  ! brand kit not extracted (${e.message.split('\n')[0]})`);
+      }
+    }
 
     log('  · full page');
     await dismissPopups(page);

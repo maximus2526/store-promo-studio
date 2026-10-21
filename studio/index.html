@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Store Promo Studio</title>
+  <link rel="stylesheet" href="/node_modules/@fontsource/inter/400.css" />
+  <link rel="stylesheet" href="/node_modules/@fontsource/inter/600.css" />
+  <link rel="stylesheet" href="/node_modules/@fontsource/inter/800.css" />
+  <link rel="stylesheet" href="/studio/app.css" />
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="#/">Store Promo <b>Studio</b><i>.</i></a>
+    <nav>
+      <a href="#/" data-nav="projects">Проєкти</a>
+      <a href="#/templates" data-nav="templates">Шаблони</a>
+      <a href="#/catalog" data-nav="catalog">Каталог</a>
+      <a href="#/queue" data-nav="queue">Черга <span class="badge" id="queue-badge"></span></a>
+      <a href="#/system" data-nav="system">Система</a>
+    </nav>
+    <span class="grow"></span>
+    <a href="#/system" id="comfy-chip" class="chip off" title="ComfyUI">ComfyUI ○</a>
+  </header>
+  <main id="app"><div class="empty">Завантаження…</div></main>
+  <div id="toast"></div>
+  <script type="module" src="/studio/app.js"></script>
+</body>
+</html>

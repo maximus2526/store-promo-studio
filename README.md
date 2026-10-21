@@ -34,6 +34,31 @@ node cli.js all my-reels          # out/my-reels.mp4 at 1080×1920
 
 While it renders, a **progress window** opens at `http://localhost:5179`. It shows the current stage, a live preview of the frame being rendered, the ETA and a **⏹ Stop** button. When the render finishes, the window plays the video. Use `--no-window` to turn it off.
 
+## Studio (web UI)
+
+```bash
+node cli.js studio            # http://127.0.0.1:5180, opens in your browser (--no-open, --port 5190)
+```
+
+Everything the CLI does, in one local page:
+
+- **Projects**: create one from a prompt with URLs, a mode (store, product, media), a format and a template.
+- **Templates**: the template library (store launch, Black Friday, product hero, premium brand and others). A template sets the mode, format and look, and writes copy in Ukrainian or English with the brand, product and price taken from the captured site.
+- **Look**: pick a niche bundle, style, music, motion, transition, text animation and quality. A live preview of the video updates as you pick. You can also render a style contact sheet or music samples.
+- **Director**: an LLM proposes a template, look, headlines, badges, CTA and hashtags for the project. Nothing changes until you press Apply.
+- **Copy**: edit the headline, title card, badges, terminal text, pins and social captions.
+- **Assets**: generate AI images and clips (cloud or local), view the site brand kit (logo, colors, fonts) and recapture the site.
+- **Render**: capture, stills, audio, video or the full pipeline, with live progress, logs and a Stop button. Finished videos play in the page.
+- **Publish**: build the social kit, review the plan for each platform (captions, thumbnails, warnings), then run a dry run or publish. Real publishing asks you to type `publish` to confirm.
+
+- **System**: the machine (CPU, memory, disk, ffmpeg, Chromium) and the Studio queue, refreshed every 5 seconds. It also has:
+  - **ComfyUI**: connection status, version, GPU and VRAM, and its queue (who submitted each job, remove pending ones). Live progress shows the current node, sampler step, whole-graph progress (including cached nodes) and the sampler preview image. Buttons interrupt the current job, clear the queue or free VRAM. History shows recent outputs; **＋** copies one into a project's `gen/` folder. You can also list models and workflows (`examples/comfyui/` and `comfyui-workflows/`, with their placeholders).
+  - **Other local servers**: AUTOMATIC1111/Forge (step and ETA), Ollama (models loaded in VRAM) and LM Studio.
+  - **Settings**: the ComfyUI, A1111 and local LLM addresses, plus the default workflows. They are saved to `providers.local.json`. API keys are never shown or sent to the page.
+- A **ComfyUI chip** in the header shows on every page whether ComfyUI is offline, idle or busy (with the percentage done and how many jobs are queued). The Assets tab shows the same live panel when ComfyUI is the chosen provider.
+
+The server listens on 127.0.0.1 only. Write requests need an `X-Studio: 1` header, and requests for any host other than localhost are refused, so other sites in your browser cannot drive it. Each action runs as a `node cli.js …` job in a queue, one job at a time.
+
 ## Formats and modes
 
 | Mode | How to start | What the video shows |
@@ -107,6 +132,41 @@ If a project does not set `brand`, `lockup`, `headline` or `social`, they are de
 The brand is read from the site itself — the page title, meta description, navigation and products. For example, the title `Інтернет магазин тактичного спорядження » Trailgear` gives the brand `Trailgear`.
 
 Explicit values in `projects/<name>.json` always win, key by key. Set `brand` (for example `{ "name": "Trailgear", "watermark": "TRAILGEAR", "tabSuffix": "Trailgear" }`), `lockup`, `headline` or `social` to keep a hand-written value; anything you leave out is still derived.
+
+## LLM director
+
+```bash
+node cli.js direct my-store                          # prints a suggestion, changes nothing
+node cli.js direct my-store --provider anthropic --yes
+```
+
+The director reads the prompt, the captured site and the product. It suggests a template, a look, headlines, badges, a title card, terminal text, a caption and hashtags. Names it does not know are dropped, and copy is cleaned of HTML and URLs. If the LLM fails, the director falls back to an offline suggestion.
+
+| Provider | Setup |
+|---|---|
+| `anthropic` | `ANTHROPIC_API_KEY` (default model `claude-opus-5-5`) |
+| `openai` | `OPENAI_API_KEY`, or `LLM_BASE_URL` for any OpenAI-compatible server (Ollama `http://127.0.0.1:11434/v1`, LM Studio `http://127.0.0.1:1234/v1`); `LLM_MODEL` sets the model |
+| `heuristic` | Nothing: picks the niche from keywords and uses the template copy |
+| `auto` | The default: the first provider that is ready |
+
+Keys can also go into `providers.local.json` (git-ignored) under `anthropic`, `openai`, `llmBaseUrl` and `llmModel`.
+
+## Brand kit
+
+Capturing the main store also saves its brand kit to `work/<name>/site0/`:
+
+- `brand.json`: colors (Woodmart CSS variables, buttons, header, links, `theme-color`) and fonts
+- `logo.svg` or `logo.png`: the site logo; SVGs are cleaned of scripts and external links
+
+The `brand` style uses the kit: the brand accent (adjusted for contrast on the dark background), fonts matched to the bundled ones, and the logo in the watermark and on the end card. The `auto` style uses it too. To hide the logo, set `"style": { "preset": "brand", "logo": false }`. Projects captured before this feature need a recapture (`node cli.js capture my-store --recapture`).
+
+## Sound
+
+The synth mixes on separate buses (drums, bass, music, fx, ui) with EQ, compression and sidechain ducking under the kick. Each bus is mastered as a stereo mix to −14 LUFS / −1 dBTP. Every music preset has a `master` flavour (`clean`, `punchy`, `warm`, `wide`, `broadcast`) and a `duck` amount (0–1). Override them with `"music": { "preset": "house", "master": "warm", "duck": 0.5 }`.
+
+- `node cli.js audio my-store --stems` also writes `work/my-store/stems/{drums,bass,music,fx,ui}.wav` (32-bit float, before the master).
+- **Your own track** (`"audio": { "track": "music.mp3" }`, or the music in a media project): the CLI detects the tempo and the first downbeat, the cuts follow that tempo, the track starts on the downbeat, and it is mastered with the same flavour. Set `"audio": { "sync": false }` to keep the preset tempo.
+- **Voiceover**: the mix of voice and ducked music goes through the same master chain.
 
 ## Presets and assets
 
@@ -219,12 +279,15 @@ The look is set in `promo-images.config.json`: brand name/tagline, theme colours
 
 | Command | What it does |
 |---|---|
-| `node cli.js new "<prompt with URLs>" [--name x] [--reels] [--product]` | Creates `projects/<name>.json` |
+| `node cli.js studio [--port 5180] [--no-open]` | Starts the Studio web UI |
+| `node cli.js new "<prompt with URLs>" [--name x] [--reels] [--product] [--template t]` | Creates `projects/<name>.json` |
+| `node cli.js direct [project] [--provider p] [--model m] [--yes]` | LLM director suggestion; `--yes` writes it into the project |
+| `node cli.js prepare [project]` | Writes `work/<name>/config.json` (template copy, look, captured brand) without rendering |
 | `node cli.js import <folder or files…> --name x [--reels] [--music file]` | Imports photos/clips into a media project. Broken files are skipped with a warning; a second import from a different source into the same name needs `--force` |
 | `node cli.js all [project]` | Full pipeline: capture (if needed), audio, video, mux |
 | `node cli.js capture [project]` | Re-captures the sites into `work/<name>/site<i>/` |
 | `node cli.js video [project] [--from 3 --to 7] [--blur 1]` | Frames only. `--blur 1` is a quick draft |
-| `node cli.js audio [project]` | Synthesizes the soundtrack |
+| `node cli.js audio [project] [--stems]` | Synthesizes and masters the soundtrack; `--stems` also saves the buses |
 | `node cli.js mux [project] [--audio file]` | Merges video and audio, normalized to −14 LUFS / −1 dBTP |
 | `node cli.js stills [project] --t 2,5,9` | Saves review PNGs |
 | `node cli.js preview [project]` | Live loop in your browser |

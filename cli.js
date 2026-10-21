@@ -28,6 +28,8 @@ import { DEFAULTS, resolveConfig, resolveFormat, configFromPrompt } from './src/
 import { deriveProjectCopy } from './src/site-data.js';
 import { renderVideo, renderStills } from './src/render/video.js';
 import { synthesize, toWav } from './src/audio/synth.js';
+import { analyzeTrack } from './src/audio/analyze.js';
+import { masterFilter } from './src/audio/master.js';
 import { run } from './src/render/ffmpeg.js';
 import { ROOT } from './src/render/browser.js';
 import { captureSite } from './src/capture/site.js';
@@ -39,6 +41,7 @@ import { buildSocialKit, publishKit } from './src/social/index.js';
 import { importMedia } from './src/media/import.js';
 import { runPromo } from './src/promo/index.js';
 import { slug } from './src/config.js';
+import { applyTemplate, fillTemplateCopy, TEMPLATES } from './src/templates/index.js';
 
 const { positionals, values: o } = parseArgs({
   allowPositionals: true,
@@ -61,6 +64,9 @@ const { positionals, values: o } = parseArgs({
     quality: { type: 'string' },
     transition: { type: 'string' },
     'text-fx': { type: 'string' },
+    template: { type: 'string' },
+    stems: { type: 'boolean', default: false },
+    open: { type: 'boolean', default: true },
     preview: { type: 'boolean', default: false },
     listen: { type: 'boolean', default: false },
     // AI generation (see `node cli.js generate --list`)
@@ -140,6 +146,10 @@ async function newProject() {
   if (!text) throw new Error('Usage: node cli.js new "your prompt with https://store-urls"');
   const raw = configFromPrompt(text, { name: o.name });
   if (o.reels) raw.format = 'reels';
+  if (o.template) {
+    if (!TEMPLATES[o.template]) throw new Error(`Unknown template "${o.template}" (use: ${Object.keys(TEMPLATES).join(' | ')})`);
+    raw.template = o.template;
+  }
   applyLookFlags(raw);
   if (o.product) {
     raw.mode = 'product';
@@ -170,7 +180,7 @@ async function loadProject() {
   return { file, raw, config, work };
 }
 
-const P = ['new', 'import', 'promo'].includes(cmd) || (cmd === 'presets' && !o.preview && !o.listen) || (cmd === 'generate' && o.list) ? null : await loadProject();
+const P = ['new', 'import', 'promo', 'studio'].includes(cmd) || (cmd === 'presets' && !o.preview && !o.listen) || (cmd === 'generate' && o.list) ? null : await loadProject();
 const FORMAT = P?.config.format?.name || 'landscape';
 const PROJECT_FORMAT = P ? resolveConfig(JSON.parse(await readFile(P.file, 'utf8'))).format.name : 'landscape';
 const WORK = P?.work;
@@ -195,7 +205,7 @@ async function readLayouts() {
 // Captured sites supply the real brand and copy; anything set in the project wins.
 function applyDerivedCopy(P, sites) {
   const copy = deriveProjectCopy(P.config, sites);
-  const raw = P.raw || {};
+  const raw = applyTemplate(P.raw || {}); // template copy counts as set by the project
   const cfg = P.config;
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const auto = (value, fallback) => value === undefined || (fallback !== undefined && same(value, fallback));
@@ -234,11 +244,41 @@ function applyDerivedCopy(P, sites) {
 }
 
 // writes the resolved config for the browser and builds the timeline in Node
+const ownTrack = () => {
+  const media = P.config.media?.audio ? path.join(WORK, 'media', P.config.media.audio) : null;
+  return media || (P.config.audio?.track ? path.resolve(P.config.audio.track) : null);
+};
+// own music: tempo + first downbeat, cached per file so every command cuts to the same beat
+async function trackAnalysis() {
+  const file = ownTrack();
+  if (!file || P.config.audio?.sync === false) return null;
+  const st = await stat(file);
+  const cache = path.join(WORK, 'track.json');
+  const key = `${file}:${st.size}:${st.mtimeMs}`;
+  try {
+    const c = JSON.parse(await readFile(cache, 'utf8'));
+    if (c.key === key) return c.analysis;
+  } catch {}
+  preflight({ ffmpeg: true });
+  console.log(`▶ Analysing ${rel(file)} (tempo, downbeat, loudness)…`);
+  const analysis = await analyzeTrack(file);
+  console.log(`  ${analysis.bpm} BPM · first downbeat ${analysis.offset.toFixed(2)} s · ${analysis.lufs.toFixed(1)} LUFS · confidence ${(analysis.confidence ?? 0).toFixed(2)}`);
+  await writeFile(cache, JSON.stringify({ key, analysis }, null, 2));
+  return analysis;
+}
+
 async function prepare() {
   applyLookFlags(P.config);
+  const A = await trackAnalysis().catch((e) => console.log(`  ! track analysis skipped: ${e.message.split('\n')[0]}`));
+  if (A?.bpm) {
+    // the cuts follow the track's tempo instead of the preset's
+    const m = P.config.music;
+    P.config.music = { ...(typeof m === 'object' && m ? m : { preset: m || undefined }), bpm: A.bpm };
+  }
   if (P.config.mode === 'media') {
     const manifest = JSON.parse(await readFile(path.join(WORK, 'media', 'manifest.json'), 'utf8'));
     P.config.media.assets = manifest;
+    fillTemplateCopy(P.config, { brand: P.config.lockup?.title || P.config.brand.name });
     await writeFile(path.join(WORK, 'config.json'), JSON.stringify(P.config, null, 2));
     configure(P.config, []);
     return;
@@ -246,6 +286,8 @@ async function prepare() {
   const sites = await readLayouts();
   if (!sites) throw new Error(`Sites not captured yet — run: node cli.js capture ${P.config.name}`);
   applyDerivedCopy(P, sites);
+  const product = sites[0]?.product;
+  fillTemplateCopy(P.config, { brand: P.config.brand.name, product: product?.title, price: product?.price });
   P.config.sites.forEach((s, i) => (s.label ||= (sites[i].title || '').split(/\s[–|-]\s/)[0] || `Store ${i + 1}`));
   await writeFile(path.join(WORK, 'config.json'), JSON.stringify(P.config, null, 2));
   configure(P.config, sites);
@@ -319,16 +361,27 @@ async function capture({ force = o.recapture } = {}) {
 async function audio() {
   stage('audio');
   await prepare();
-  const mediaTrack = P.config.media?.audio ? path.join(WORK, 'media', P.config.media.audio) : null;
-  const own = mediaTrack || (P.config.audio?.track ? path.resolve(P.config.audio.track) : null);
+  const own = ownTrack();
+  const flavour = P.config.audio?.master || timeline.PRESETS.music.master || 'clean';
   if (own) {
     preflight({ ffmpeg: true });
     await stat(own);
-    console.log(`▶ Preparing soundtrack from ${rel(own)}…`);
-    await run(['-stream_loop', '-1', '-i', own, '-t', String(timeline.DURATION), '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', AUDIO]).done;
+    const A = await trackAnalysis().catch(() => null);
+    const ss = A?.offset > 0.05 ? ['-ss', A.offset.toFixed(3)] : []; // start on the first downbeat
+    console.log(`▶ Preparing soundtrack from ${rel(own)} (master: ${typeof flavour === 'string' ? flavour : 'custom'})…`);
+    await run(['-stream_loop', '-1', ...ss, '-i', own, '-t', String(timeline.DURATION), '-af', masterFilter(flavour, A?.lufs != null ? { lufs: A.lufs } : {}), '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', AUDIO]).done;
   } else {
     console.log('▶ Synthesizing soundtrack…');
-    await writeFile(AUDIO, toWav(synthesize()));
+    const a = synthesize({ stems: o.stems });
+    await writeFile(AUDIO, toWav(a));
+    if (a.master) console.log(`  master ${a.master.flavour}: ${a.master.lufs?.toFixed(1)} LUFS · ${a.master.truePeak?.toFixed(1)} dBTP`);
+    if (o.stems && a.stems) {
+      const dir = path.join(WORK, 'stems');
+      await mkdir(dir, { recursive: true });
+      // pre-master stems can exceed full scale, so keep them float
+      for (const [k, st] of Object.entries(a.stems)) await writeFile(path.join(dir, `${k}.wav`), toWav({ ...st, sampleRate: a.sampleRate }, { float: true }));
+      console.log(`✓ stems: ${rel(dir)}/{${Object.keys(a.stems).join(',')}}.wav`);
+    }
   }
   // voiceover on top: the music ducks under the voice (sidechain), voice stays dry and clear
   const V = P.config.audio?.voice;
@@ -346,7 +399,7 @@ async function audio() {
       `[1:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${delay}|${delay},highpass=f=70,acompressor=threshold=-20dB:ratio=3:attack=5:release=120,volume=${V.gain ?? 1.8},apad[v];` +
       `[v]asplit=2[vk][vm];[0:a]volume=${music}[m];` +
       '[m][vk]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=350[md];' +
-      '[md][vm]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95',
+      `[md][vm]amix=inputs=2:duration=first:normalize=0,${masterFilter(flavour)}`,
       '-t', String(timeline.DURATION), '-ar', '48000', '-c:a', 'pcm_s16le', tmp,
     ]).done;
     await rename(tmp, AUDIO);
@@ -600,7 +653,38 @@ async function generate() {
   }
 }
 
+// local web UI: projects, looks, director, assets, render queue, publishing
+async function studio() {
+  const { startStudio } = await import('./src/studio/server.js');
+  const { url } = await startStudio({ root: ROOT, port: o.port === '5178' ? 5180 : num('port', 5180, { min: 1, int: true }), open: o.open });
+  console.log(`▶ Studio: ${url}  (Ctrl+C to stop)`);
+  await new Promise(() => {}); // serve until killed
+}
+
+// LLM director: proposes template, look and copy; --yes writes it into the project
+async function direct() {
+  const { direct: run, applyDirectorPatch } = await import('./src/director/index.js');
+  const sites = (await readLayouts()) || [];
+  const r = await run({ config: { ...P.raw, ...(o.prompt ? { prompt: o.prompt } : {}) }, sites, provider: o.provider || 'auto', model: o.model, root: ROOT });
+  console.log(`▶ Director: ${r.provider}${r.model ? ` · ${r.model}` : ''}${r.niche ? ` · niche ${r.niche}` : ''}`);
+  if (r.fallback) console.log(`  ! ${r.fallback.from} failed (${r.fallback.error}) — offline suggestion`);
+  if (r.rationale) console.log(`  ${r.rationale}`);
+  console.log(JSON.stringify(r.patch, null, 2));
+  if (!o.yes) return console.log(`\nNothing changed. Apply with: node cli.js direct ${P.config.name} --yes`);
+  const raw = applyDirectorPatch(P.raw, r.patch);
+  resolveConfig(raw);
+  await writeFile(P.file, JSON.stringify(raw, null, 2) + '\n');
+  console.log(`✓ ${rel(P.file)} updated`);
+}
+
 const steps = {
+  studio,
+  direct,
+  // writes work/<name>/config.json (template copy, looks, captured brand) without rendering
+  prepare: async () => {
+    await prepare();
+    console.log(`✓ ${rel(path.join(WORK, 'config.json'))}`);
+  },
   generate,
   presets,
   promo,

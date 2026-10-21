@@ -1,0 +1,721 @@
+// Store Promo Studio — single-page UI (vanilla JS, no build step).
+// Talks to src/studio/server.js; every heavy action is a CLI job in the queue.
+
+const app = document.getElementById('app');
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const fmtDate = (ms) => (ms ? new Date(ms).toLocaleString('uk-UA', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+const fmtSize = (b) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`);
+const fmtSecs = (s) => (s == null ? '—' : s < 60 ? `${s.toFixed(1)} с` : `${Math.floor(s / 60)} хв ${Math.round(s % 60)} с`);
+const meter = (used, total, label) => {
+  const k = total ? Math.min(1, used / total) : 0;
+  return `<div class="meter ${k > 0.9 ? 'hot' : k > 0.75 ? 'warm' : ''}"><div class="row"><span class="grow">${label}</span><span class="hint">${fmtSize(used)} / ${fmtSize(total)}</span></div><div class="bar"><i style="width:${(k * 100).toFixed(1)}%"></i></div></div>`;
+};
+// views register teardown (EventSources, timers) here; the router runs them on navigation
+let cleanups = [];
+const onLeave = (fn) => cleanups.push(fn);
+const get = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
+
+async function api(method, url, body) {
+  const r = await fetch(`/api${url}`, { method, headers: { 'content-type': 'application/json', 'x-studio': '1' }, body: body ? JSON.stringify(body) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  return d;
+}
+function toast(msg, err = false) {
+  const el = document.createElement('div');
+  if (err) el.className = 'err';
+  el.textContent = msg;
+  document.getElementById('toast').appendChild(el);
+  setTimeout(() => el.remove(), err ? 7000 : 3500);
+}
+const guard = (fn) => async (...a) => {
+  try {
+    return await fn(...a);
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+
+let CAT = null;
+async function catalog() {
+  return (CAT ||= await api('GET', '/catalog'));
+}
+
+// ── jobs ────────────────────────────────────────────────────────────────
+const LABELS = { capture: 'Захоплення сайту', prepare: 'Підготовка', audio: 'Звук', video: 'Відео', mux: 'Зведення', all: 'Повний рендер', stills: 'Кадри', social: 'Соцкіт', publish: 'Публікація', generate: 'AI-генерація', presets: 'Пресети', promo: 'Промо-картинки' };
+const watchers = new Map();
+async function runJob(project, command, args = [], extra = {}) {
+  const job = await api('POST', '/jobs', { project, command, args, label: `${LABELS[command] || command} · ${project || ''}`, ...extra });
+  toast(`У черзі: ${job.label}`);
+  return job;
+}
+function jobHtml(j) {
+  const pct = j.progress ? Math.round((j.progress.done / j.progress.total) * 100) : j.status === 'done' ? 100 : 0;
+  const prog = j.progress ? ` · ${j.progress.done}/${j.progress.total} кадрів · ${j.progress.fps} fps` : '';
+  return `<div class="job" data-job="${j.id}">
+    <div class="row"><b>${esc(j.label)}</b><span class="st-${j.status}">${esc(j.status)}</span><span class="hint">${fmtDate(j.startedAt)}${prog}</span>
+      <span class="grow"></span>
+      ${['queued', 'running'].includes(j.status) ? `<button class="btn small danger" data-stop="${j.id}">⏹ Стоп</button>` : ''}
+      <button class="btn small" data-log="${j.id}">Лог</button></div>
+    <div class="bar"><i style="width:${pct}%"></i></div>
+    <pre hidden>${esc((j.lines || []).slice(-200).join('\n'))}</pre></div>`;
+}
+function bindJobs(root, onDone) {
+  root.querySelectorAll('[data-stop]').forEach((b) => (b.onclick = guard(async () => api('POST', `/jobs/${b.dataset.stop}/stop`))));
+  root.querySelectorAll('[data-log]').forEach((b) => (b.onclick = () => {
+    const pre = b.closest('.job').querySelector('pre');
+    pre.hidden = !pre.hidden;
+    pre.scrollTop = 1e9;
+  }));
+  root.querySelectorAll('[data-job]').forEach((el) => watch(el.dataset.job, el, onDone));
+}
+function watch(id, el, onDone) {
+  if (watchers.has(id)) watchers.get(id).close();
+  const es = new EventSource(`/api/jobs/${id}/events`);
+  watchers.set(id, es);
+  es.onmessage = (e) => {
+    const ev = JSON.parse(e.data);
+    if (!document.body.contains(el)) return es.close();
+    const j = ev.job;
+    if (ev.type === 'line') {
+      const pre = el.querySelector('pre');
+      pre.textContent += `${pre.textContent ? '\n' : ''}${ev.data}`;
+      pre.scrollTop = 1e9;
+    } else {
+      const open = !el.querySelector('pre').hidden;
+      el.outerHTML = jobHtml(j);
+      const fresh = document.querySelector(`[data-job="${id}"]`);
+      if (open) fresh.querySelector('pre').hidden = false;
+      fresh.querySelectorAll('[data-stop]').forEach((b) => (b.onclick = guard(async () => api('POST', `/jobs/${b.dataset.stop}/stop`))));
+      fresh.querySelectorAll('[data-log]').forEach((b) => (b.onclick = () => (fresh.querySelector('pre').hidden = !fresh.querySelector('pre').hidden)));
+      el = fresh;
+      if (['done', 'failed', 'stopped'].includes(j.status)) {
+        es.close();
+        if (j.status === 'done') onDone?.(j);
+      }
+    }
+  };
+}
+// global queue badge
+new EventSource('/api/events').onmessage = async () => {
+  const jobs = await api('GET', '/jobs').catch(() => []);
+  const n = jobs.filter((j) => ['queued', 'running'].includes(j.status)).length;
+  document.getElementById('queue-badge').textContent = n || '';
+};
+
+// ── small widgets ───────────────────────────────────────────────────────
+const swatch = (s) => (s ? `<span class="sw"><i style="background:${esc(s.accent)}"></i><i style="background:${esc(s.accent2)}"></i><i style="background:${esc(s.ink)}"></i></span>` : '');
+function picker(items, value, { swatches = false } = {}) {
+  return `<div class="pick">${items
+    .map(([k, v]) => `<button type="button" data-v="${esc(k)}" class="${k === value ? 'on' : ''}">
+      ${swatches && v.accent ? `<div class="chip" style="background:${esc(v.ink)}"><i style="left:8px;background:${esc(v.accent)}"></i><i style="left:28px;background:${esc(v.accent2)}"></i></div>` : ''}
+      <b>${esc(v.label || k)}</b><small>${esc(v.desc || '')}${v.bpm ? ` · ${v.bpm} BPM` : ''}</small></button>`)
+    .join('')}</div>`;
+}
+function bindPicker(el, onPick) {
+  el.querySelectorAll('.pick button').forEach((b) => (b.onclick = () => {
+    el.querySelectorAll('.pick button').forEach((x) => x.classList.toggle('on', x === b));
+    onPick(b.dataset.v);
+  }));
+}
+function modal(html, bind) {
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal">${html}</div>`;
+  bg.onclick = (e) => e.target === bg && bg.remove();
+  document.body.appendChild(bg);
+  bind?.(bg.firstChild, () => bg.remove());
+  return bg;
+}
+
+// ── views ───────────────────────────────────────────────────────────────
+async function viewProjects() {
+  const list = await api('GET', '/projects');
+  app.innerHTML = `<div class="row"><div class="grow"><h1>Проєкти</h1><p class="sub">Промо-ролики з промпту й адрес магазинів. Усе рендериться локально.</p></div>
+    <button class="btn primary" id="new">+ Новий проєкт</button></div>
+    <div class="grid g4">${list
+      .map((p) => p.error
+        ? `<div class="card"><b>${esc(p.file)}</b><div class="meta"><span class="pill bad">помилка</span> ${esc(p.error)}</div></div>`
+        : `<a class="card click" href="#/p/${esc(p.name)}" style="text-decoration:none">
+          <div class="row"><b class="grow">${esc(p.name)}</b>${swatch(p.look)}</div>
+          <div class="meta">${esc(p.title || p.sites?.[0] || '')}</div>
+          <div style="margin-top:8px"><span class="pill">${esc(p.mode)}</span><span class="pill">${esc(p.format)}</span>${p.template ? `<span class="pill">${esc(p.template)}</span>` : ''}
+          <span class="pill ${p.captured ? 'ok' : 'warn'}">${p.captured || p.mode === 'media' ? 'готово до рендеру' : 'не захоплено'}</span>
+          ${p.outputs.length ? `<span class="pill ok">відео ${p.outputs.length}</span>` : ''}</div>
+          <div class="meta" style="margin-top:6px">${esc(p.look ? `${p.look.preset} · ${p.look.style} · ${p.look.music} · ${p.look.motion}` : '')}</div>
+        </a>`)
+      .join('') || '<div class="empty">Проєктів ще немає</div>'}</div>`;
+  document.getElementById('new').onclick = () => newProjectModal();
+}
+
+async function newProjectModal(preset = {}) {
+  const C = await catalog();
+  modal(`<h2>Новий проєкт</h2>
+    <label class="f"><span>Промпт з адресою магазину (1-й URL — основний, решта — додаткові вкладки)</span>
+      <textarea id="np-prompt" placeholder="Зроби промо магазину https://…">${esc(preset.prompt || '')}</textarea></label>
+    <div class="grid g3">
+      <label class="f"><span>Режим</span><select id="np-mode">${['store', 'product', 'media'].map((m) => `<option ${m === (preset.mode || 'store') ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+      <label class="f"><span>Формат</span><select id="np-format"><option value="landscape">16:9</option><option value="reels" ${preset.format === 'reels' ? 'selected' : ''}>9:16 Reels</option></select></label>
+      <label class="f"><span>Назва (необов'язково)</span><input type="text" id="np-name" /></label>
+    </div>
+    <label class="f" id="np-pu" hidden><span>URL товару (для режиму product)</span><input type="url" id="np-product" /></label>
+    <div class="grid g2">
+      <label class="f"><span>Шаблон</span><select id="np-template"><option value="">— без шаблону —</option>${C.templates.map((t) => `<option value="${esc(t.name)}" ${t.name === preset.template ? 'selected' : ''}>${esc(t.label)} (${esc(t.mode)})</option>`).join('')}</select></label>
+      <label class="f"><span>Набір вигляду</span><select id="np-look"><option value="">— з шаблону / за замовчуванням —</option>${Object.entries(C.bundles).map(([k, v]) => `<option value="${esc(k)}">${esc(v.label)}</option>`).join('')}</select></label>
+    </div>
+    <p class="hint">Для режиму media спершу імпортуйте фото/кліпи командою <code>node cli.js import</code> або згенеруйте їх у вкладці «Асети».</p>
+    <div class="row"><span class="grow"></span><button class="btn" data-close>Скасувати</button><button class="btn primary" id="np-go">Створити</button></div>`,
+  (m, close) => {
+    const mode = m.querySelector('#np-mode');
+    const sync = () => (m.querySelector('#np-pu').hidden = mode.value !== 'product');
+    mode.onchange = sync;
+    sync();
+    m.querySelector('[data-close]').onclick = close;
+    m.querySelector('#np-go').onclick = guard(async () => {
+      const body = {
+        prompt: m.querySelector('#np-prompt').value, mode: mode.value, format: m.querySelector('#np-format').value,
+        name: m.querySelector('#np-name').value || undefined, productUrl: m.querySelector('#np-product').value || undefined,
+        template: m.querySelector('#np-template').value || undefined, preset: m.querySelector('#np-look').value || undefined,
+        title: m.querySelector('#np-name').value || undefined,
+      };
+      const r = await api('POST', '/projects', body);
+      close();
+      toast(`Створено ${r.file}`);
+      location.hash = `#/p/${r.name}/render`;
+    });
+  });
+}
+
+async function viewTemplates() {
+  const C = await catalog();
+  app.innerHTML = `<h1>Бібліотека шаблонів</h1><p class="sub">Готові рецепти: режим, формат, вигляд і тексти (українською та англійською). Тексти підставляють назву бренду, товару й ціну з сайту.</p>
+    <div class="grid g4">${C.templates
+      .map((t) => `<div class="card"><b>${esc(t.label)}</b><div class="meta">${esc(t.desc)}</div>
+        <div style="margin:8px 0"><span class="pill">${esc(t.mode)}</span><span class="pill">${esc(t.format)}</span><span class="pill">${esc(t.preset)}</span></div>
+        <button class="btn small" data-tpl="${esc(t.name)}" data-mode="${esc(t.mode)}" data-format="${esc(t.format)}">Створити з шаблону</button></div>`)
+      .join('')}</div>`;
+  app.querySelectorAll('[data-tpl]').forEach((b) => (b.onclick = () => newProjectModal({ template: b.dataset.tpl, mode: b.dataset.mode, format: b.dataset.format })));
+}
+
+async function viewCatalog() {
+  const C = await catalog();
+  const sec = (title, table, opt) => `<div class="card"><h2>${title}</h2>${picker(Object.entries(table), null, opt)}</div>`;
+  app.innerHTML = `<h1>Каталог</h1><p class="sub">Усе, з чого складається вигляд ролика, та підключені провайдери.</p>
+    <div class="grid">${sec('Стилі', C.styles, { swatches: true })}${sec('Набори під ніші', C.bundles)}${sec('Музика', C.music)}${sec('Рух', C.motion)}${sec('Переходи', C.transitions)}${sec('Анімація тексту', C.textFx)}${sec('Якість', C.quality)}
+    <div class="card"><h2>AI-генерація</h2><table class="t"><tr><th>Провайдер</th><th>Що</th><th>Модель</th><th>Стан</th></tr>${C.generate.map((p) => `<tr><td><b>${esc(p.name)}</b><div class="hint">${esc(p.label)}</div></td><td>${esc(p.kinds.join(' + '))}</td><td class="hint">${esc(p.model)}</td><td><span class="pill ${p.ready ? 'ok' : 'warn'}">${esc(p.note)}</span></td></tr>`).join('')}</table></div>
+    <div class="card"><h2>LLM-режисер</h2>${(C.director || []).length ? `<table class="t">${C.director.map((p) => `<tr><td><b>${esc(p.name)}</b> <span class="hint">${esc(p.label || '')}</span></td><td class="hint">${esc(p.model || '')}</td><td><span class="pill ${p.ready ? 'ok' : 'warn'}">${p.ready ? 'готовий' : esc(p.note || 'потрібен ключ')}</span></td></tr>`).join('')}</table>` : '<p class="hint">Модуль режисера ще не підключений.</p>'}</div></div>`;
+}
+
+async function viewQueue() {
+  const jobs = await api('GET', '/jobs');
+  app.innerHTML = `<h1>Черга</h1><p class="sub">Задачі виконуються по одній. Стоп зупиняє процес разом із браузером і ffmpeg.</p><div id="jobs">${jobs.map(jobHtml).join('') || '<div class="empty">Порожньо</div>'}</div>`;
+  bindJobs(app);
+}
+
+// ── project ─────────────────────────────────────────────────────────────
+const TABS = [['overview', 'Огляд'], ['look', 'Вигляд'], ['director', 'Режисер'], ['copy', 'Тексти'], ['assets', 'Асети'], ['render', 'Рендер'], ['publish', 'Публікація']];
+
+async function viewProject(name, tab = 'overview') {
+  const [p, C] = await Promise.all([api('GET', `/projects/${name}`), catalog()]);
+  const reload = () => viewProject(name, tab);
+  app.innerHTML = `<div class="row"><div class="grow"><h1>${esc(p.name)} ${swatch(p.look?.style)}</h1>
+      <div class="sub">${esc(p.title || p.sites?.[0] || '')} · <span class="pill">${esc(p.mode)}</span><span class="pill">${esc(p.format)}</span>${p.template ? `<span class="pill">${esc(p.template)}</span>` : ''} <span class="hint">${esc(p.file)}</span></div></div></div>
+    <div class="tabs">${TABS.map(([k, l]) => `<a href="#/p/${esc(name)}/${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</div>
+    <div id="tab"></div>`;
+  const el = document.getElementById('tab');
+  const render = { overview: tabOverview, look: tabLook, director: tabDirector, copy: tabCopy, assets: tabAssets, render: tabRender, publish: tabPublish }[tab] || tabOverview;
+  await render(el, p, C, reload);
+}
+
+function tabOverview(el, p, C, reload) {
+  const v = p.outputs[0];
+  const bk = p.layout?.brandKit;
+  el.innerHTML = `<div class="split">
+    <div>${v ? `<video class="player" src="/${esc(v.file)}" controls></video><p class="hint">${esc(v.file)} · ${fmtSize(v.size)} · ${fmtDate(v.mtime)}</p>` : `<div class="card empty">Відео ще немає. Перейдіть у «Рендер».</div>`}</div>
+    <div class="grid">
+      <div class="card"><h3>Промпт</h3><p>${esc(p.raw.prompt || p.resolved.prompt)}</p>
+        <h3>Сайти</h3>${(p.sites || []).map((s, i) => `<div>${i ? 'вкладка' : 'основний'}: <a href="${esc(s)}" target="_blank" rel="noopener">${esc(s)}</a></div>`).join('') || '<div class="hint">—</div>'}</div>
+      <div class="card"><h3>Вигляд</h3>${p.look?.style ? `<div>${esc(p.look.bundle)} · стиль <b>${esc(p.look.style.name)}</b> ${swatch(p.look.style)} · музика <b>${esc(p.look.music?.name)}</b> ${esc(p.look.music?.bpm)} BPM · рух <b>${esc(p.look.motion?.name)}</b> · перехід <b>${esc(p.look.transition?.name)}</b> · текст <b>${esc(p.look.textFx?.name)}</b></div>` : `<div class="hint">${esc(p.look?.error || '')}</div>`}</div>
+      ${bk ? `<div class="card brand-kit"><h3>Брендкіт сайту</h3>${brandKitHtml(bk, p)}</div>` : ''}
+      <div class="card"><h3>Швидкі дії</h3><div class="row">
+        ${p.mode !== 'media' ? `<button class="btn" id="q-cap">${p.captured ? 'Перезахопити сайт' : 'Захопити сайт'}</button>` : ''}
+        <button class="btn" id="q-draft">Чернетка (draft)</button><button class="btn primary" id="q-final">Фінальний рендер</button></div></div>
+    </div></div>`;
+  el.querySelector('#q-cap')?.addEventListener('click', guard(() => runJob(p.name, 'capture', p.captured ? ['--recapture'] : [])));
+  el.querySelector('#q-draft').onclick = guard(() => runJob(p.name, 'all', ['--quality', 'draft']));
+  el.querySelector('#q-final').onclick = guard(() => runJob(p.name, 'all', ['--quality', 'final']));
+}
+
+function brandKitHtml(bk, p) {
+  const c = bk.colors || {};
+  const colors = [...new Set([c.primary, c.secondary, c.button, c.header, c.link, c.heading, c.bodyBg, c.bodyText, bk.themeColor].filter(Boolean))].slice(0, 8);
+  const logo = bk.logo ? `<img src="/work/${esc(p.name)}/site0/${esc(bk.logo)}" alt="logo" />` : '<span class="hint">логотип не знайдено</span>';
+  const f = bk.fonts || {};
+  const fonts = [f.heading && `заголовки: ${f.heading}`, f.body && `текст: ${f.body}`, f.display && `у відео: ${f.display}/${f.sans}`].filter(Boolean).join(' · ');
+  return `<div class="row">${logo}<span class="sw">${colors.map((x) => `<i title="${esc(x)}" style="background:${esc(x)}"></i>`).join('')}</span></div>
+    <div class="hint" style="margin-top:6px">${esc(fonts)}</div>`;
+}
+
+function previewUrl(p, look = {}) {
+  const q = new URLSearchParams({ project: p.name, play: '' });
+  for (const [k, v] of Object.entries(look)) if (v && typeof v === 'string') q.set(k, v);
+  return `/src/scenes/index.html?${q}`;
+}
+
+async function tabLook(el, p, C, reload) {
+  const raw = p.raw;
+  const draft = { template: raw.template || '', preset: raw.preset || '', style: typeof raw.style === 'string' ? raw.style : '', music: typeof raw.music === 'string' ? raw.music : '', motion: typeof raw.motion === 'string' ? raw.motion : '', transition: raw.transition || '', textFx: raw.textFx || '', quality: typeof raw.quality === 'string' ? raw.quality : '' };
+  const canPreview = p.prepared && (p.captured || p.mode === 'media');
+  el.innerHTML = `<div class="split">
+    <div><div class="preview ${esc(p.format)}">${canPreview ? `<iframe id="pv" src="${previewUrl(p, draft)}"></iframe>` : p.captured || p.mode === 'media' ? '<div class="empty">Прев’ю ще не підготовлене<br><br><button class="btn" id="pv-prep">Підготувати прев’ю</button></div>' : '<div class="empty">Прев’ю з’явиться після захоплення сайту</div>'}</div>
+      <p class="hint">Живе прев’ю відтворює ролик у браузері; вибір нижче одразу підставляється в прев’ю. Музику тут не чути — для семплів натисніть «Музика».</p>
+      <div class="row"><button class="btn primary" id="save">Зберегти вигляд</button><button class="btn" id="sheet">Лист стилів (рендер)</button><button class="btn" id="listen">Семпли музики</button></div></div>
+    <div class="grid">
+      <div class="card"><h3>Шаблон</h3><select id="tpl"><option value="">— без шаблону —</option>${C.templates.filter((t) => t.mode === p.mode).map((t) => `<option value="${esc(t.name)}" ${t.name === draft.template ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></div>
+      <div class="card"><h3>Набір під нішу</h3><div id="pk-preset">${picker(Object.entries(C.bundles), draft.preset)}</div></div>
+    </div></div>
+    <div class="grid" style="margin-top:14px">
+      <div class="card"><h3>Стиль</h3><div id="pk-style">${picker(Object.entries(C.styles), draft.style, { swatches: true })}</div></div>
+      <div class="grid g2"><div class="card"><h3>Музика</h3><div id="pk-music">${picker(Object.entries(C.music), draft.music)}</div></div>
+        <div class="card"><h3>Рух</h3><div id="pk-motion">${picker(Object.entries(C.motion), draft.motion)}</div></div></div>
+      <div class="grid g2"><div class="card"><h3>Переходи</h3><div id="pk-transition">${picker(Object.entries(C.transitions), draft.transition)}</div></div>
+        <div class="card"><h3>Анімація тексту</h3><div id="pk-textFx">${picker(Object.entries(C.textFx), draft.textFx)}</div></div></div>
+      <div class="card"><h3>Якість рендеру</h3><div id="pk-quality">${picker(Object.entries(C.quality), draft.quality)}</div></div>
+    </div>`;
+  el.querySelector('#pv-prep')?.addEventListener('click', guard(async () => watchDone((await runJob(p.name, 'prepare')).id, reload)));
+  const pv = el.querySelector('#pv');
+  const refresh = () => pv && (pv.src = previewUrl(p, draft));
+  for (const k of ['preset', 'style', 'music', 'motion', 'transition', 'textFx', 'quality']) bindPicker(el.querySelector(`#pk-${k}`), (v) => {
+    draft[k] = v;
+    if (k === 'preset') ['style', 'music', 'motion', 'transition', 'textFx'].forEach((x) => (draft[x] = ''));
+    refresh();
+  });
+  el.querySelector('#tpl').onchange = (e) => (draft.template = e.target.value);
+  el.querySelector('#save').onclick = guard(async () => {
+    const patch = {};
+    for (const [k, v] of Object.entries(draft)) patch[k] = v || null; // null removes the key
+    await api('POST', `/projects/${p.name}/patch`, { patch });
+    toast('Вигляд збережено');
+    if (p.captured || p.mode === 'media') runJob(p.name, 'prepare');
+  });
+  el.querySelector('#sheet').onclick = guard(() => runJob(p.name, 'presets', ['--preview']));
+  el.querySelector('#listen').onclick = guard(() => runJob(p.name, 'presets', ['--listen']));
+}
+
+async function tabDirector(el, p, C, reload) {
+  const providers = C.director || [];
+  el.innerHTML = `<div class="split"><div class="card">
+      <h2>LLM-режисер</h2><p class="hint">Аналізує сайт, бренд і ваш промпт і пропонує шаблон, вигляд, тексти бейджів, заголовки, хук, CTA та хештеги. Нічого не змінює, поки ви не натиснете «Застосувати».</p>
+      <div class="grid g2"><label class="f"><span>Провайдер</span><select id="d-prov">${providers.map((x) => `<option value="${esc(x.name)}" >${esc(x.label || x.name)}${x.ready ? '' : ' (не налаштовано)'}</option>`).join('') || '<option value="heuristic">heuristic</option>'}</select></label>
+      <label class="f"><span>Модель (необов'язково)</span><input type="text" id="d-model" placeholder="за замовчуванням" list="d-models" /><datalist id="d-models">${providers.flatMap((x) => x.models || []).map((m) => `<option value="${esc(m)}">`).join('')}</datalist></label></div>
+      <label class="f"><span>Побажання режисерові</span><textarea id="d-prompt">${esc(p.raw.prompt || '')}</textarea></label>
+      <button class="btn primary" id="d-go">Запропонувати</button></div>
+    <div class="card" id="d-out"><div class="empty">Пропозиція з’явиться тут</div></div></div>`;
+  el.querySelector('#d-go').onclick = guard(async () => {
+    const out = el.querySelector('#d-out');
+    out.innerHTML = '<div class="empty">Режисер думає…</div>';
+    const r = await api('POST', `/projects/${p.name}/direct`, { provider: el.querySelector('#d-prov').value, model: el.querySelector('#d-model').value || undefined, prompt: el.querySelector('#d-prompt').value });
+    out.innerHTML = `<h2>Пропозиція <span class="hint">${esc(r.provider || '')} ${esc(r.model || '')}</span></h2>
+      ${r.fallback ? `<p class="hint">⚠ ${esc(r.fallback.from)} не відповів (${esc(r.fallback.error || '')}), це офлайн-пропозиція.</p>` : ''}${r.niche ? `<p class="hint">Ніша: ${esc(r.niche)}</p>` : ''}
+      ${r.rationale ? `<p>${esc(r.rationale)}</p>` : ''}<pre class="json">${esc(JSON.stringify(r.patch, null, 2))}</pre>
+      <div class="row"><button class="btn primary" id="d-apply">Застосувати</button><span class="hint">Запише ці значення в проєкт (ваші інші налаштування збережуться).</span></div>`;
+    out.querySelector('#d-apply').onclick = guard(async () => {
+      await api('POST', `/projects/${p.name}/patch`, { patch: r.patch });
+      toast('Пропозицію застосовано');
+      if (p.captured || p.mode === 'media') runJob(p.name, 'prepare');
+      location.hash = `#/p/${p.name}/look`;
+    });
+  });
+}
+
+const COPY_FIELDS = [
+  ['prompt', 'Промпт у терміналі'], ['headline.kicker', 'Картка: надзаголовок'], ['headline.lines.0', 'Картка: рядок 1'], ['headline.lines.1', 'Картка: рядок 2'],
+  ['lockup.title', 'Фінальний титр'], ['lockup.tagline', 'Підзаголовок титру'],
+  ['features.0', 'Бейдж 1'], ['features.1', 'Бейдж 2'], ['features.2', 'Бейдж 3'], ['features.3', 'Бейдж 4'],
+  ['terminal.reply', 'Відповідь Claude у терміналі'], ['terminal.todos.0', 'Todo 1'], ['terminal.todos.1', 'Todo 2'], ['terminal.todos.2', 'Todo 3'], ['terminal.todos.3', 'Todo 4'],
+  ['pins.pageLoad.value', 'Пін: швидкість (значення)'], ['pins.mobile.value', 'Пін: мобільна (значення)'],
+  ['social.caption', 'Соцмережі: підпис', 'textarea'], ['social.hashtags', 'Соцмережі: хештеги'], ['social.links', 'Соцмережі: посилання'],
+];
+function setPath(obj, p, v) {
+  const keys = p.split('.');
+  let o = obj;
+  keys.slice(0, -1).forEach((k, i) => {
+    const nextIsIdx = /^\d+$/.test(keys[i + 1]);
+    o[k] ??= nextIsIdx ? [] : {};
+    o = o[k];
+  });
+  o[keys.at(-1)] = v;
+}
+function tabCopy(el, p, C, reload) {
+  const src = p.resolved;
+  const val = (k) => {
+    const v = get(src, k);
+    return typeof v === 'object' && v ? v.label || '' : v ?? '';
+  };
+  el.innerHTML = `<div class="card"><p class="hint">Порожні поля беруться автоматично з сайту й шаблону. Те, що ви збережете, стає явним значенням проєкту.</p>
+    <div class="grid g2">${COPY_FIELDS.map(([k, l, t]) => `<label class="f"><span>${esc(l)}</span>${t === 'textarea' ? `<textarea data-k="${k}">${esc(val(k))}</textarea>` : `<input type="text" data-k="${k}" value="${esc(val(k))}" />`}</label>`).join('')}</div>
+    <label class="f"><span><input type="checkbox" id="psi" ${src.pagespeed?.enabled !== false ? 'checked' : ''} /> Показувати картку PageSpeed (цифри: ${esc((src.pagespeed?.scores || []).join(', '))})</span></label>
+    <div class="row"><button class="btn primary" id="save">Зберегти тексти</button></div></div>`;
+  el.querySelector('#save').onclick = guard(async () => {
+    const patch = {};
+    el.querySelectorAll('[data-k]').forEach((i) => {
+      const k = i.dataset.k;
+      if (i.value !== String(val(k))) setPath(patch, k, i.value);
+    });
+    patch.pagespeed = { enabled: el.querySelector('#psi').checked };
+    // arrays must be written whole (deep-merge replaces arrays)
+    for (const arr of ['features', 'headline.lines', 'terminal.todos']) {
+      const part = get(patch, arr);
+      if (part) {
+        const full = [...(get(src, arr) || [])].map((x) => (typeof x === 'object' ? x.label : x));
+        part.forEach((v, i) => v !== undefined && (full[i] = v));
+        setPath(patch, arr, full.filter((x) => x !== undefined));
+      }
+    }
+    await api('POST', `/projects/${p.name}/patch`, { patch });
+    toast('Тексти збережено');
+    if (p.captured || p.mode === 'media') runJob(p.name, 'prepare');
+  });
+}
+
+function tabAssets(el, p, C, reload) {
+  const gen = C.generate || [];
+  const bk = p.layout?.brandKit;
+  el.innerHTML = `<div class="split"><div class="grid">
+      <div class="card"><h2>AI-генерація фото й відео</h2>
+        <div class="grid g3"><label class="f"><span>Що</span><select id="g-kind"><option value="image">Фото</option><option value="video">Відео</option></select></label>
+          <label class="f"><span>Провайдер</span><select id="g-prov"></select></label>
+          <label class="f"><span>Пропорції</span><select id="g-aspect"><option ${p.format === 'reels' ? '' : 'selected'}>16:9</option><option ${p.format === 'reels' ? 'selected' : ''}>9:16</option><option>1:1</option></select></label></div>
+        <label class="f"><span>Промпт</span><textarea id="g-prompt" placeholder="lifestyle photo of … on a wooden table, soft daylight"></textarea></label>
+        <div class="grid g3"><label class="f"><span>Кількість</span><input type="number" id="g-count" value="2" min="1" max="8" /></label>
+          <label class="f"><span>Модель</span><input type="text" id="g-model" placeholder="за замовчуванням" /></label>
+          <label class="f"><span>Тривалість відео, с</span><input type="number" id="g-dur" value="5" min="1" max="10" /></label></div>
+        <div class="grid g2"><label class="f"><span>Вихідне зображення (фото→відео / фото→фото)</span><select id="g-image"><option value="">—</option>${p.gen.filter((g) => /\.(png|jpe?g|webp)$/i.test(g.file)).map((g) => `<option value="${esc(g.file)}">${esc(g.file.split('/').pop())}</option>`).join('')}</select></label>
+          <label class="f" id="g-wf-box"><span>ComfyUI workflow (<a href="#/system">усі</a>)</span><select id="g-wf"><option value="">— за замовчуванням з налаштувань —</option></select></label></div>
+        <label class="f"><span><input type="checkbox" id="g-import" /> Додати все згенероване в монтаж (${esc(p.name)}-media)</span></label>
+        <button class="btn primary" id="g-go">Згенерувати</button>
+        <div id="g-comfy" hidden style="margin-top:14px"></div></div>
+      <div class="card"><h2>Згенеровано</h2><div class="thumbs">${p.gen.map((g) => /\.(mp4|webm|mov)$/i.test(g.file) ? `<figure><video src="/${esc(g.file)}" muted loop onmouseenter="this.play()" onmouseleave="this.pause()"></video><figcaption>${esc(g.file.split('/').pop())}</figcaption></figure>` : `<a href="/${esc(g.file)}" target="_blank"><img src="/${esc(g.file)}" loading="lazy" /></a>`).join('') || '<div class="hint">Поки порожньо</div>'}</div></div>
+    </div>
+    <div class="grid"><div class="card brand-kit"><h2>Брендкіт сайту</h2>${bk ? brandKitHtml(bk, p) : '<p class="hint">Ще не знято. Брендкіт (логотип, кольори, шрифти) збирається під час захоплення сайту.</p>'}
+      ${p.mode !== 'media' ? `<div class="row" style="margin-top:10px"><button class="btn" id="b-cap">Перезахопити сайт</button><button class="btn" id="b-use">Використати брендкіт як стиль</button></div>` : ''}</div>
+      <div class="card"><h2>Кадри</h2><div class="thumbs">${p.stills.slice(0, 12).map((s) => `<a href="/${esc(s.file)}" target="_blank"><img src="/${esc(s.file)}" loading="lazy" /></a>`).join('') || '<div class="hint">Кадрів ще немає</div>'}</div></div></div></div>`;
+  const kind = el.querySelector('#g-kind');
+  const prov = el.querySelector('#g-prov');
+  const fill = () => (prov.innerHTML = gen.filter((g) => g.kinds.includes(kind.value)).map((g) => `<option value="${esc(g.name)}">${esc(g.name)} — ${esc(g.label)}${g.ready ? '' : ' (немає ключа)'}</option>`).join(''));
+  const wfSel = el.querySelector('#g-wf');
+  let workflows = [];
+  let stopLive = null;
+  const syncComfy = () => {
+    const on = prov.value === 'comfyui';
+    el.querySelector('#g-wf-box').hidden = !on;
+    el.querySelector('#g-comfy').hidden = !on;
+    wfSel.innerHTML = '<option value="">— за замовчуванням з налаштувань —</option>' + workflows.filter((w) => w.api && w.kind === kind.value).map((w) => `<option value="${esc(w.file)}">${esc(w.name)} · ${w.nodes} вузлів</option>`).join('');
+    if (on && !stopLive) stopLive = comfyLive(el.querySelector('#g-comfy'), { compact: true });
+  };
+  kind.onchange = () => (fill(), syncComfy());
+  prov.onchange = syncComfy;
+  fill();
+  syncComfy();
+  api('GET', '/comfy/workflows').then((w) => ((workflows = w), syncComfy())).catch(() => {});
+  el.querySelector('#g-go').onclick = guard(async () => {
+    const args = ['--provider', prov.value, '--kind', kind.value, '--prompt', el.querySelector('#g-prompt').value, '--aspect', el.querySelector('#g-aspect').value, '--count', el.querySelector('#g-count').value];
+    const m = el.querySelector('#g-model').value;
+    if (m) args.push('--model', m);
+    if (kind.value === 'video') args.push('--duration', el.querySelector('#g-dur').value);
+    const img = el.querySelector('#g-image').value;
+    if (img) args.push('--image', img);
+    const wf = el.querySelector('#g-wf').value;
+    if (wf) args.push('--workflow', wf);
+    if (el.querySelector('#g-import').checked) args.push('--import');
+    const job = await runJob(p.name, 'generate', args);
+    watchDone(job.id, reload);
+  });
+  el.querySelector('#b-cap')?.addEventListener('click', guard(async () => watchDone((await runJob(p.name, 'capture', ['--recapture'])).id, reload)));
+  el.querySelector('#b-use')?.addEventListener('click', guard(async () => {
+    await api('POST', `/projects/${p.name}/patch`, { patch: { style: 'brand' } });
+    toast('Стиль: brand (з брендкіту)');
+    runJob(p.name, 'prepare');
+  }));
+}
+function watchDone(id, cb) {
+  const es = new EventSource(`/api/jobs/${id}/events`);
+  es.onmessage = (e) => {
+    const j = JSON.parse(e.data).job;
+    if (['done', 'failed', 'stopped'].includes(j.status)) {
+      es.close();
+      toast(`${j.label}: ${j.status}`, j.status !== 'done');
+      if (j.status === 'done') cb?.();
+    }
+  };
+}
+
+async function tabRender(el, p, C, reload) {
+  const jobs = (await api('GET', '/jobs')).filter((j) => j.project === p.name);
+  const formats = ['landscape', 'reels'];
+  el.innerHTML = `<div class="split"><div class="grid">
+      <div class="card"><h2>Рендер</h2>
+        <div class="grid g3"><label class="f"><span>Формат</span><select id="r-format">${formats.map((f) => `<option ${f === p.format ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
+          <label class="f"><span>Якість</span><select id="r-quality">${Object.entries(C.quality).map(([k, v]) => `<option value="${k}" ${k === (p.look?.quality?.name || 'final') ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
+          <label class="f"><span>Кадри на секундах</span><input type="text" id="r-t" value="2,5,8,11" /></label></div>
+        <div class="row">
+          ${p.mode !== 'media' ? `<button class="btn" data-cmd="capture">${p.captured ? 'Перезахопити' : 'Захопити сайт'}</button>` : ''}
+          <button class="btn" data-cmd="stills">Кадри</button><button class="btn" data-cmd="audio">Звук</button>
+          <button class="btn" data-cmd="video">Відео</button><button class="btn primary" data-cmd="all">Повний рендер</button></div>
+        <label class="f" style="margin-top:10px"><span><input type="checkbox" id="r-stems" /> Звук: також зберегти стеми (drums, bass, music, fx, ui) у work/${esc(p.name)}/stems</span></label>
+        <p class="hint">Повний рендер = захоплення (якщо треба) → звук → кадри → зведення з нормалізацією гучності. Прогрес — нижче.</p></div>
+      <div class="card"><h2>Задачі проєкту</h2><div id="jobs">${jobs.map(jobHtml).join('') || '<div class="hint">Ще не запускались</div>'}</div></div></div>
+    <div class="grid"><div class="card"><h2>Відео</h2>${p.outputs.map((o) => `<video class="player" src="/${esc(o.file)}" controls preload="metadata"></video><p class="hint"><a href="/${esc(o.file)}" download>${esc(o.file)}</a> · ${fmtSize(o.size)} · ${fmtDate(o.mtime)}</p>`).join('') || '<div class="hint">Поки немає</div>'}</div>
+      ${p.presetsPreview.length ? `<div class="card"><h2>Прев’ю пресетів</h2>${p.presetsPreview.filter((f) => f.file.endsWith('styles.png')).map((f) => `<a href="/${esc(f.file)}" target="_blank"><img src="/${esc(f.file)}" style="width:100%;border-radius:8px" /></a>`).join('')}
+        ${p.presetsPreview.filter((f) => f.file.endsWith('.mp3')).map((f) => `<div class="row" style="margin-top:6px"><span class="grow hint">${esc(f.file.split('/').pop())}</span><audio src="/${esc(f.file)}" controls preload="none"></audio></div>`).join('')}</div>` : ''}</div></div>`;
+  bindJobs(el, reload);
+  el.querySelectorAll('[data-cmd]').forEach((b) => (b.onclick = guard(async () => {
+    const cmd = b.dataset.cmd;
+    const fmt = el.querySelector('#r-format').value;
+    const args = [];
+    if (cmd === 'capture' && p.captured) args.push('--recapture');
+    if (['video', 'all', 'stills'].includes(cmd) && fmt !== p.format) args.push('--format', fmt);
+    if (['video', 'all'].includes(cmd)) args.push('--quality', el.querySelector('#r-quality').value);
+    if (cmd === 'stills') args.push('--t', el.querySelector('#r-t').value);
+    if (cmd === 'audio' && el.querySelector('#r-stems').checked) args.push('--stems');
+    const job = await runJob(p.name, cmd, args);
+    const box = el.querySelector('#jobs');
+    box.insertAdjacentHTML('afterbegin', jobHtml(job));
+    bindJobs(box.firstElementChild.parentElement, reload);
+  })));
+}
+
+async function tabPublish(el, p, C, reload) {
+  const plan = p.social;
+  const res = p.publishResults?.results || {};
+  const platforms = Object.keys(C.platforms);
+  el.innerHTML = `<div class="split"><div class="grid">
+      <div class="card"><h2>1. Соцкіт</h2><p class="hint">Підписи, мініатюри й план для кожної платформи з готових відео (16:9 для YouTube/Facebook, 9:16 для Reels/TikTok).</p>
+        <button class="btn" id="kit">${plan ? 'Оновити соцкіт' : 'Зібрати соцкіт'}</button> <a class="btn small" href="#/p/${esc(p.name)}/copy">Редагувати підписи</a></div>
+      ${plan ? `<div class="card"><h2>2. План</h2><table class="t"><tr><th>Платформа</th><th>Файл</th><th>Стан</th><th>Підпис</th></tr>${Object.entries(plan.platforms)
+        .map(([k, x]) => `<tr><td><b>${esc(x.label)}</b>${x.thumbnail ? `<div><img src="/${esc(x.thumbnail)}" style="width:120px;border-radius:6px;margin-top:4px" /></div>` : ''}</td>
+          <td class="hint">${esc(x.file || 'немає потрібного формату')}</td>
+          <td><span class="pill ${x.status === 'ready' ? 'ok' : 'warn'}">${esc(x.status)}</span>${(x.warnings || []).map((w) => `<div class="hint">${esc(w)}</div>`).join('')}</td>
+          <td><div class="hint" style="white-space:pre-wrap;max-height:120px;overflow:auto">${esc(x.title ? `${x.title}\n\n` : '')}${esc(x.caption || '')}</div></td></tr>`).join('')}</table></div>` : ''}
+    </div>
+    <div class="grid"><div class="card"><h2>3. Публікація</h2>
+        <div class="row">${platforms.map((k) => `<label><input type="checkbox" data-pf="${k}" ${plan?.platforms?.[k]?.status === 'ready' ? 'checked' : ''} /> ${esc(C.platforms[k].label)}</label>`).join('')}</div>
+        <label class="f" style="margin-top:10px"><span>Публічний URL відео для Instagram (Instagram забирає файл за посиланням)</span><input type="url" id="vu" /></label>
+        <label class="f"><span><input type="checkbox" id="force" /> Опублікувати повторно там, де вже опубліковано</span></label>
+        <div class="row"><button class="btn" id="dry">Пробний запуск</button><button class="btn danger" id="go">Опублікувати…</button></div>
+        <p class="hint">Ключі: змінні середовища або social.local.json. Без підтвердження нічого не публікується.</p></div>
+      <div class="card"><h2>Результати</h2>${Object.keys(res).length ? `<table class="t">${Object.entries(res).map(([k, r]) => `<tr><td><b>${esc(k)}</b></td><td><span class="pill ${r.ok ? 'ok' : 'bad'}">${r.ok ? (r.dryRun ? 'пробний' : r.skipped ? 'вже опубліковано' : 'опубліковано') : 'помилка'}</span></td><td class="hint">${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a>` : esc(r.error || r.reason || r.at || '')}</td></tr>`).join('')}</table>` : '<div class="hint">Ще не публікувалось</div>'}</div></div></div>`;
+  const chosen = () => [...el.querySelectorAll('[data-pf]:checked')].map((c) => c.dataset.pf).join(',');
+  const args = (yes) => {
+    const a = ['--platforms', chosen()];
+    const vu = el.querySelector('#vu').value;
+    if (vu) a.push('--video-url', vu);
+    if (el.querySelector('#force').checked) a.push('--force');
+    if (yes) a.push('--yes');
+    return a;
+  };
+  el.querySelector('#kit').onclick = guard(async () => watchDone((await runJob(p.name, 'social')).id, reload));
+  el.querySelector('#dry').onclick = guard(async () => watchDone((await runJob(p.name, 'publish', args(false))).id, reload));
+  el.querySelector('#go').onclick = () => modal(`<h2>Опублікувати «${esc(p.name)}»?</h2><p>Платформи: <b>${esc(chosen() || '—')}</b>. Відео буде завантажено від вашого імені. Введіть <b>publish</b>, щоб підтвердити.</p>
+      <input type="text" id="cf" /><div class="row" style="margin-top:12px"><span class="grow"></span><button class="btn" data-close>Скасувати</button><button class="btn danger" id="ok">Опублікувати</button></div>`,
+  (m, close) => {
+    m.querySelector('[data-close]').onclick = close;
+    m.querySelector('#ok').onclick = guard(async () => {
+      if (m.querySelector('#cf').value.trim() !== 'publish') return toast('Введіть publish для підтвердження', true);
+      const job = await runJob(p.name, 'publish', args(true), { confirm: 'publish' });
+      close();
+      watchDone(job.id, reload);
+    });
+  });
+}
+
+// ── ComfyUI live panel (System page + Assets tab) ─────────────────────────
+function comfyLive(box, { compact = false } = {}) {
+  box.innerHTML = '<div class="hint">Підключення до ComfyUI…</div>';
+  const es = new EventSource('/api/comfy/events');
+  let previewSeq = 0;
+  const draw = (st) => {
+    const r = st.run;
+    const step = r?.max ? r.value / r.max : 0;
+    const overall = r?.total ? Math.min(1, (r.done + step) / r.total) : null;
+    const last = st.last;
+    box.innerHTML = `<div class="comfy-live">
+      <div class="row"><b>ComfyUI</b><span class="pill ${st.connected ? 'ok' : 'bad'}">${st.connected ? 'на звʼязку' : 'немає звʼязку'}</span>
+        ${st.queueRemaining != null ? `<span class="pill">у черзі: ${st.queueRemaining}</span>` : ''}<span class="grow"></span>
+        ${r ? `<button class="btn small danger" data-ci="interrupt">⏹ Перервати</button>` : ''}</div>
+      ${r ? `<div class="live-grid"><div>
+          <div class="hint">Вузол ${esc(r.node || '…')} ${r.nodeType ? `· <b>${esc(r.nodeType)}</b>` : ''} · ${fmtSecs((Date.now() - r.startedAt) / 1000)}</div>
+          <div class="row"><span class="grow">Крок</span><span class="hint">${r.max ? `${r.value}/${r.max}` : '—'}</span></div><div class="bar"><i style="width:${(step * 100).toFixed(1)}%"></i></div>
+          ${overall != null ? `<div class="row"><span class="grow">Увесь граф</span><span class="hint">${Math.min(r.done, r.total)}/${r.total} вузлів${r.cached ? ` · ${r.cached} з кешу` : ''}</span></div><div class="bar"><i style="width:${(overall * 100).toFixed(1)}%"></i></div>` : ''}
+        </div>${previewSeq ? `<img class="live-preview" src="/api/comfy/preview?s=${previewSeq}" alt="preview" />` : ''}</div>`
+        : `<div class="hint">${st.connected ? 'Зараз нічого не генерується.' : esc(`Не вдається підключитися до ${st.base}. Запустіть ComfyUI або змініть адресу на сторінці «Система».`)}</div>`}
+      ${last && !compact ? `<div class="hint">Останнє: <span class="st-${last.status === 'success' ? 'done' : last.status === 'error' ? 'failed' : 'stopped'}">${esc(last.status)}</span> · ${fmtSecs(last.seconds)} · ${fmtDate(last.at)}${last.error ? ` · ${esc(last.error)}` : ''}</div>` : ''}
+    </div>`;
+    box.querySelector('[data-ci="interrupt"]')?.addEventListener('click', guard(() => api('POST', '/comfy/interrupt')));
+  };
+  let lastState = null;
+  es.onmessage = (e) => {
+    if (!document.body.contains(box)) return es.close();
+    const ev = JSON.parse(e.data);
+    if (ev.type === 'state') draw((lastState = ev.state));
+    if (ev.type === 'preview') {
+      previewSeq = ev.seq;
+      const img = box.querySelector('.live-preview');
+      if (img) img.src = `/api/comfy/preview?s=${previewSeq}`;
+      else if (lastState) draw(lastState);
+    }
+  };
+  const tick = setInterval(() => lastState?.run && document.body.contains(box) && draw(lastState), 1000); // elapsed time
+  const stop = () => (es.close(), clearInterval(tick));
+  onLeave(stop);
+  return stop;
+}
+
+// header chip: ComfyUI busy / idle, visible on every page
+(function comfyChip() {
+  const chip = document.getElementById('comfy-chip');
+  if (!chip) return;
+  const es = new EventSource('/api/comfy/events');
+  es.onmessage = (e) => {
+    const ev = JSON.parse(e.data);
+    if (ev.type !== 'state') return;
+    const st = ev.state;
+    const r = st.run;
+    chip.className = `chip ${st.connected ? (r ? 'busy' : 'on') : 'off'}`;
+    chip.textContent = !st.connected ? 'ComfyUI ○' : r ? `ComfyUI ${r.max ? Math.round((r.value / r.max) * 100) : 0}%${st.queueRemaining > 1 ? ` +${st.queueRemaining - 1}` : ''}` : 'ComfyUI ●';
+    chip.title = st.connected ? (r ? `${r.nodeType || 'вузол ' + r.node}: ${r.value}/${r.max}` : 'ComfyUI вільний') : `ComfyUI недоступний (${st.base})`;
+  };
+})();
+
+async function viewSystem() {
+  app.innerHTML = `<h1>Система</h1><p class="sub">Стан машини, черги студії й локальних AI-серверів. Оновлюється кожні 5 секунд.</p>
+    <div class="grid g2" id="sys-top"><div class="card"><div class="hint">Завантаження…</div></div></div>
+    <h2 style="margin-top:22px">ComfyUI</h2>
+    <div class="split"><div class="grid"><div class="card" id="c-live"></div><div class="card" id="c-status"></div><div class="card" id="c-history"><h3>Історія</h3><div class="hint">…</div></div></div>
+      <div class="grid"><div class="card" id="c-settings"></div><div class="card" id="c-wf"><h3>Workflows</h3><div class="hint">…</div></div><div class="card" id="c-models"><h3>Моделі</h3><button class="btn small" id="c-load-models">Показати моделі</button></div></div></div>
+    <h2 style="margin-top:22px">Інші локальні сервери</h2><div class="grid g3" id="s-other"></div>`;
+  comfyLive(document.getElementById('c-live'));
+  const projects = (await api('GET', '/projects').catch(() => [])).filter((p) => !p.error).map((p) => p.name);
+
+  async function refresh() {
+    const d = await api('GET', '/system');
+    const s = d.system;
+    const j = d.jobs;
+    document.getElementById('sys-top').innerHTML = `
+      <div class="card"><h3>Студія</h3>
+        ${j.running.length ? j.running.map((r) => `<div><b>${esc(r.label)}</b> <span class="hint">${r.progress ? `${r.progress.done}/${r.progress.total} кадрів · ${r.progress.fps} fps` : 'виконується'}</span><div class="bar"><i style="width:${r.progress ? (r.progress.done / r.progress.total) * 100 : 5}%"></i></div></div>`).join('') : '<div class="hint">Зараз нічого не виконується</div>'}
+        <div style="margin-top:8px"><span class="pill">у черзі ${j.queued}</span><span class="pill ok">готово ${j.done}</span><span class="pill ${j.failed ? 'bad' : ''}">помилок ${j.failed}</span> <a class="btn small" href="#/queue">Черга</a></div></div>
+      <div class="card"><h3>Машина</h3>
+        <div class="row"><span class="grow">CPU · ${s.cpus} ядер</span><span class="hint">навантаження ${s.load.map((x) => x.toFixed(1)).join(' / ')}</span></div>
+        <div class="bar"><i style="width:${Math.min(100, (s.load[0] / s.cpus) * 100).toFixed(0)}%"></i></div>
+        ${meter(s.mem.total - s.mem.free, s.mem.total, 'Памʼять')}
+        ${s.disk ? meter(s.disk.total - s.disk.free, s.disk.total, 'Диск') : ''}
+        <div class="hint" style="margin-top:6px">work/ ${fmtSize(s.usage.work)} · out/ ${fmtSize(s.usage.out)}</div>
+        <div style="margin-top:6px"><span class="pill ok">Node ${esc(s.node)}</span><span class="pill ${s.tools.ffmpeg ? 'ok' : 'bad'}">ffmpeg ${esc(s.tools.ffmpeg || 'не знайдено')}</span><span class="pill ${s.tools.chromium ? 'ok' : 'bad'}">Chromium ${s.tools.chromium ? '✓' : 'не встановлено'}</span></div></div>`;
+
+    const c = d.comfy;
+    document.getElementById('c-status').innerHTML = c.online
+      ? `<h3>Сервер</h3><div class="row"><span class="pill ok">онлайн</span><span class="hint">${esc(c.base)} · ComfyUI ${esc(c.version || '?')} · Python ${esc(c.python || '?')} · PyTorch ${esc(c.torch || '?')}</span><span class="grow"></span><a class="btn small" href="${esc(c.base)}" target="_blank" rel="noopener">Відкрити ComfyUI ↗</a></div>
+        ${c.devices.map((g) => `<div style="margin-top:10px"><b>${esc(g.name.replace(/^cuda:\d+\s*/, '').replace(/\s*:\s*cudaMallocAsync/, ''))}</b>${g.vramTotal ? meter(g.vramTotal - g.vramFree, g.vramTotal, 'VRAM') : ''}${g.torchTotal ? `<div class="hint">PyTorch тримає ${fmtSize(g.torchTotal)} (вільно ${fmtSize(g.torchFree)})</div>` : ''}</div>`).join('')}
+        ${c.ram ? meter(c.ram.total - c.ram.free, c.ram.total, 'RAM ComfyUI-хоста') : ''}
+        <h3 style="margin-top:12px">Черга ComfyUI</h3>
+        ${[...c.running.map((x) => ({ ...x, st: 'running' })), ...c.pending.map((x) => ({ ...x, st: 'queued' }))].map((x) => `<div class="row"><span class="st-${x.st}">${x.st === 'running' ? 'виконується' : 'чекає'}</span><span class="hint">#${x.number} · ${x.nodes} вузлів · ${x.client === 'store-promo-studio' ? 'зі студії' : esc(x.client || 'інший клієнт')}</span><span class="grow"></span>${x.st === 'queued' ? `<button class="btn small" data-rm="${esc(x.id)}">Прибрати</button>` : ''}</div>`).join('') || '<div class="hint">Порожньо</div>'}
+        <div class="row" style="margin-top:10px"><button class="btn small danger" data-ca="interrupt">⏹ Перервати поточне</button><button class="btn small" data-ca="clear">Очистити чергу</button><button class="btn small" data-ca="free">Звільнити VRAM</button></div>`
+      : `<h3>Сервер</h3><div class="row"><span class="pill bad">${esc(c.error || 'недоступний')}</span><span class="hint">${esc(c.base)}</span></div>
+        <p class="hint">Запустіть ComfyUI (<code>python main.py --listen 127.0.0.1 --port 8188</code>) або вкажіть адресу праворуч. Генерація через ComfyUI і живий прогрес зʼявляться автоматично.</p>`;
+    const st = document.getElementById('c-status');
+    st.querySelectorAll('[data-ca]').forEach((b) => (b.onclick = guard(async () => {
+      if (b.dataset.ca === 'clear' && !confirm('Прибрати всі задачі, що чекають у черзі ComfyUI?')) return;
+      await api('POST', `/comfy/${b.dataset.ca}`);
+      toast({ interrupt: 'Перервано', clear: 'Чергу очищено', free: 'Моделі вивантажено з VRAM' }[b.dataset.ca]);
+      refresh();
+    })));
+    st.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = guard(async () => (await api('POST', '/comfy/remove', { id: b.dataset.rm }), refresh()))));
+
+    document.getElementById('s-other').innerHTML = d.services.map((x) => `<div class="card"><div class="row"><b class="grow">${esc(x.label)}</b><span class="pill ${x.online ? 'ok' : ''}">${x.online ? 'онлайн' : esc(x.error)}</span></div><div class="hint">${esc(x.url)}</div>
+      ${x.name === 'a1111' && x.online ? (x.busy ? `<div style="margin-top:8px">${esc(x.job)} · крок ${x.step ?? '?'}/${x.steps ?? '?'} · ще ${fmtSecs(x.eta)}</div><div class="bar"><i style="width:${(x.progress * 100).toFixed(0)}%"></i></div>` : '<div class="hint" style="margin-top:8px">вільний</div>') : ''}
+      ${x.name === 'ollama' && x.online ? `<div style="margin-top:8px">${x.loaded.length ? x.loaded.map((m) => `<div><b>${esc(m.name)}</b> <span class="hint">у VRAM ${fmtSize(m.vram)}</span></div>`).join('') : '<span class="hint">жодна модель не завантажена</span>'}</div><div class="hint">моделей: ${x.models.length}</div>` : ''}
+      ${x.name === 'lmstudio' && x.online ? `<div class="hint" style="margin-top:8px">${esc(x.models.slice(0, 6).join(', ') || 'моделей немає')}</div>` : ''}</div>`).join('');
+  }
+
+  async function history() {
+    const box = document.getElementById('c-history');
+    try {
+      const h = await api('GET', '/comfy/history?max=24');
+      box.innerHTML = `<div class="row"><h3 class="grow">Історія</h3><button class="btn small" id="c-hist-r">Оновити</button></div>
+        <label class="f"><span>Імпортувати в проєкт</span><select id="c-proj">${projects.map((n) => `<option>${esc(n)}</option>`).join('')}</select></label>
+        <div class="thumbs">${h.flatMap((e) => e.files.map((f) => {
+          const q = new URLSearchParams(f).toString();
+          const media = /\.(mp4|webm|mov)$/i.test(f.filename) ? `<video src="/api/comfy/view?${q}" muted loop onmouseenter="this.play()" onmouseleave="this.pause()"></video>` : `<img src="/api/comfy/view?${q}" loading="lazy" />`;
+          return `<figure>${media}<figcaption class="row"><span class="grow">${esc(f.filename)} · ${fmtSecs(e.seconds)}</span><button class="btn small" data-imp='${esc(JSON.stringify(f))}'>＋</button></figcaption></figure>`;
+        })).join('') || '<div class="hint">Немає результатів</div>'}</div>
+        ${h.filter((e) => e.error).slice(0, 3).map((e) => `<div class="hint st-failed">#${e.number}: ${esc(e.error)}</div>`).join('')}`;
+      box.querySelector('#c-hist-r').onclick = history;
+      box.querySelectorAll('[data-imp]').forEach((b) => (b.onclick = guard(async () => {
+        const project = box.querySelector('#c-proj').value;
+        if (!project) return toast('Спершу створіть проєкт', true);
+        const r = await api('POST', '/comfy/import', { project, ...JSON.parse(b.dataset.imp) });
+        toast(`Додано в ${r.file}`);
+      })));
+    } catch (e) {
+      box.innerHTML = `<h3>Історія</h3><div class="hint">${esc(e.message)}</div>`;
+    }
+  }
+
+  async function settings() {
+    const [{ settings: st, keys }, wfs] = await Promise.all([api('GET', '/settings'), api('GET', '/comfy/workflows').catch(() => [])]);
+    const field = (k, label, ph) => `<label class="f"><span>${label}${st[k].fromEnv ? ` <span class="pill warn">з ${esc(st[k].env)}</span>` : ''}</span><input type="text" data-set="${k}" value="${esc(st[k].value)}" placeholder="${esc(ph)}" ${st[k].fromEnv ? 'disabled' : ''} /></label>`;
+    const wfSelect = (k, kind, label) => `<label class="f"><span>${label}</span><select data-set="${k}" ${st[k].fromEnv ? 'disabled' : ''}><option value="">—</option>${wfs.filter((w) => w.api && w.kind === kind).map((w) => `<option value="${esc(w.file)}" ${w.file === st[k].value ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>`;
+    document.getElementById('c-settings').innerHTML = `<h3>Налаштування</h3>
+      ${field('comfyui', 'Адреса ComfyUI', 'http://127.0.0.1:8188')}
+      ${wfSelect('comfyuiImageWorkflow', 'image', 'Workflow для фото за замовчуванням')}${wfSelect('comfyuiVideoWorkflow', 'video', 'Workflow для відео за замовчуванням')}
+      ${field('a1111', 'Адреса AUTOMATIC1111 / Forge', 'http://127.0.0.1:7860')}
+      ${field('llmBaseUrl', 'Локальна LLM для режисера (OpenAI-сумісна)', 'http://127.0.0.1:11434/v1')}${field('llmModel', 'Модель LLM', 'qwen3:14b')}
+      <div class="row"><button class="btn primary" id="set-save">Зберегти</button><span class="hint">providers.local.json · ключі API тут не показуються: ${Object.entries(keys).filter(([, v]) => v).map(([k]) => esc(k)).join(', ') || 'жодного'}</span></div>`;
+    document.getElementById('set-save').onclick = guard(async () => {
+      const body = {};
+      document.querySelectorAll('#c-settings [data-set]:not([disabled])').forEach((i) => (body[i.dataset.set] = i.value));
+      await api('PUT', '/settings', body);
+      CAT = null; // provider readiness changed
+      toast('Налаштування збережено');
+      refresh();
+    });
+    document.getElementById('c-wf').innerHTML = `<h3>Workflows</h3><p class="hint">Експортуйте граф у ComfyUI через «Save (API format)» у <code>comfyui-workflows/</code>; плейсхолдери <code>{{prompt}}</code>, <code>{{seed}}</code>, <code>{{frames}}</code>… підставляє студія.</p>
+      <table class="t">${wfs.map((w) => `<tr><td><b>${esc(w.name)}</b><div class="hint">${esc(w.file)}</div></td><td><span class="pill">${esc(w.kind || '?')}</span>${w.api ? `<span class="pill">${w.nodes} вузлів</span>` : `<span class="pill bad">${esc(w.error ? 'помилка JSON' : 'не API-формат')}</span>`}</td><td class="hint">${esc((w.placeholders || []).map((x) => `{{${x}}}`).join(' ')) || '<span class="st-failed">без плейсхолдерів</span>'}</td></tr>`).join('') || '<tr><td class="hint">Workflow не знайдено</td></tr>'}</table>`;
+  }
+
+  document.getElementById('c-load-models').onclick = guard(async () => {
+    const box = document.getElementById('c-models');
+    box.innerHTML = '<h3>Моделі</h3><div class="hint">Завантаження…</div>';
+    const m = await api('GET', '/comfy/models');
+    box.innerHTML = `<h3>Моделі</h3>${Object.entries(m).map(([k, list]) => `<details><summary><b>${esc(k)}</b> <span class="hint">${list.length}</span></summary><div class="hint" style="white-space:pre-wrap">${esc(list.join('\n'))}</div></details>`).join('') || '<div class="hint">Порожньо</div>'}`;
+  });
+
+  await Promise.all([refresh().catch((e) => toast(e.message, true)), settings().catch(() => {}), history()]);
+  const t = setInterval(() => document.getElementById('sys-top') && refresh().catch(() => {}), 5000);
+  onLeave(() => clearInterval(t));
+}
+
+// ── router ──────────────────────────────────────────────────────────────
+async function route() {
+  const h = location.hash.replace(/^#\/?/, '');
+  const [a, b, c] = h.split('/');
+  cleanups.splice(0).forEach((fn) => {
+    try {
+      fn();
+    } catch {}
+  });
+  document.querySelectorAll('[data-nav]').forEach((n) => n.classList.toggle('on', n.dataset.nav === (a === 'p' ? 'projects' : a || 'projects')));
+  try {
+    if (a === 'p' && b) await viewProject(decodeURIComponent(b), c);
+    else if (a === 'templates') await viewTemplates();
+    else if (a === 'catalog') await viewCatalog();
+    else if (a === 'queue') await viewQueue();
+    else if (a === 'system') await viewSystem();
+    else await viewProjects();
+  } catch (e) {
+    app.innerHTML = `<div class="empty">Помилка: ${esc(e.message)}</div>`;
+  }
+}
+addEventListener('hashchange', route);
+route();

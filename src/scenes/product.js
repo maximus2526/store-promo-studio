@@ -1,8 +1,9 @@
 // Product presentation: a cinematic product hero built from the real product
 // page (gallery images, title, price, specs), then the live product page in a
 // browser with the actual add-to-cart flow and side cart.
-import { T, CONFIG, LAYOUT, WIDTH, HEIGHT } from '../timeline.js';
+import { T, CONFIG, LAYOUT, WIDTH, HEIGHT, PRESETS } from '../timeline.js';
 import { el, css, show, prog, ease, lerp, spring, $, $$ } from './lib.js';
+import { lockupLogo } from '../brand/logo.js';
 
 const CURSOR =
   '<svg viewBox="0 0 28 28"><path d="M5 3l17 9.5-7.4 1.8 4.6 8.2-3.3 1.8-4.6-8.2L6 21z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
@@ -151,7 +152,7 @@ export function build(stage, site) {
   const lockup = el(
     'div',
     's3-lockup sp-lockup',
-    `<div class="lk"><b>${esc(CONFIG.lockup?.title)}</b><span>${esc(CONFIG.lockup?.tagline)}</span></div>`,
+    `<div class="lk">${lockupLogo(PRESETS.style)}<b>${esc(CONFIG.lockup?.title)}</b><span>${esc(CONFIG.lockup?.tagline)}</span></div>`,
     root,
   );
 

@@ -5,6 +5,7 @@
 import { T, CONFIG, LAYOUT, WIDTH, HEIGHT, OFF, PRESETS } from '../timeline.js';
 import { prepare as prepareText, animate as animateText } from './textfx.js';
 import { el, css, show, prog, ease, lerp, spring, path, $ } from './lib.js';
+import { lockupLogo } from '../brand/logo.js';
 
 const CURSOR =
   '<svg viewBox="0 0 28 28"><path d="M5 3l17 9.5-7.4 1.8 4.6 8.2-3.3 1.8-4.6-8.2L6 21z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
@@ -159,7 +160,7 @@ export function build(stage, site) {
   const lockup = el(
     'div',
     's3-lockup',
-    `<div class="lk"><b>${esc(CONFIG.lockup?.title)}</b><span>${esc(CONFIG.lockup?.tagline)}</span></div>`,
+    `<div class="lk">${lockupLogo(PRESETS.style)}<b>${esc(CONFIG.lockup?.title)}</b><span>${esc(CONFIG.lockup?.tagline)}</span></div>`,
     root,
   );
   const LFX = PRESETS.textFx?.name || 'rise';

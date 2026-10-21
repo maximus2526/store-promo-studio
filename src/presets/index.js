@@ -1,6 +1,7 @@
 // Ready-made looks for the promo: colour/typography styles, music, motion,
 // render quality and niche bundles that combine them. Pure data + helpers:
 // runs in Node (synth, CLI) and in the browser (scenes), so no node: imports.
+import { brandStyle } from '../brand/style.js';
 
 // ── fonts bundled from npm (@fontsource, all with Cyrillic) ──────────────
 // Served from node_modules by the renderer, so Mac and Docker renders match.
@@ -45,7 +46,8 @@ export const STYLES = {
   pastel: { label: 'Pastel', desc: 'Lavender and peach, rounded — kids, stationery, gifts', accent: '#c4b5fd', accent2: '#fdba74', ink: '#100c18', sans: 'rubik', display: 'rubik', background: 'stars' },
   carbon: { label: 'Carbon', desc: 'Graphite with signal orange, condensed — auto, tools, sportswear', accent: '#f97316', accent2: '#d4d4d8', ink: '#08080a', sans: 'inter', display: 'oswald', background: 'hex' },
   emerald: { label: 'Emerald', desc: 'Jewel green and champagne, serif — luxury, banking, gifts', accent: '#10b981', accent2: '#f5e1a4', ink: '#03100b', sans: 'inter', display: 'playfair', background: 'noise' },
-  auto: { label: 'Auto', desc: 'Accent taken from the captured site (theme colour), Woodmart look otherwise', auto: true },
+  auto: { label: 'Auto', desc: 'Brand kit from the captured site (colours, fonts, logo), theme colour or Woodmart look otherwise', auto: true },
+  brand: { label: 'Brand kit', desc: 'Logo, Woodmart CSS colours and fonts taken from the captured site; contrast-checked accent on dark ink', auto: true, brand: true },
 };
 export const BACKGROUNDS = {
   dots: 'Dotted field (default)',
@@ -69,13 +71,13 @@ const AM = { intro: [45, 48, 52, 57], prog: [[41, 45, 48, 52], [43, 47, 50, 55],
 const CMAJ = { intro: [48, 52, 55, 60], prog: [[48, 52, 55, 59], [43, 47, 50, 55], [45, 48, 52, 57], [41, 45, 48, 53]], end: [48, 52, 55, 60, 67], stab: [48, 55, 60, 64, 67], roots: [48, 48, 43, 45] };
 const DARK = { intro: [45, 48, 52, 56], prog: [[45, 48, 52, 55], [41, 45, 48, 51], [43, 46, 50, 53], [44, 48, 51, 55]], end: [45, 48, 52, 57, 60], stab: [45, 52, 57, 60, 63], roots: [45, 45, 41, 43] };
 export const MUSIC = {
-  house: { label: 'House', desc: '120 BPM four-on-the-floor, offbeat bass, A minor (the original)', bpm: 120, key: 0, harmony: AM, kick: 'four', clap: true, hats: 'house', bass: 'offbeat', swing: 0, pad: 1, fx: 1, bells: true },
-  techno: { label: 'Techno', desc: '128 BPM driving 16ths, dark minor, sparse harmony', bpm: 128, key: -4, harmony: DARK, kick: 'four', clap: true, hats: 'sixteenth', bass: 'rolling', swing: 0, pad: 0.6, fx: 1.1, bells: false },
-  chill: { label: 'Chill', desc: '92 BPM laid-back swing, soft kick, warm pads', bpm: 92, key: -7, harmony: AM, kick: 'soft', clap: false, hats: 'swing', bass: 'long', swing: 0.18, pad: 1.3, fx: 0.55, bells: true },
-  trap: { label: 'Trap', desc: '140 BPM half-time, rolling hats, long 808 bass', bpm: 140, key: -5, harmony: DARK, kick: 'half', clap: true, hats: 'trap', bass: '808', swing: 0, pad: 0.8, fx: 1.2, bells: false },
-  corporate: { label: 'Corporate', desc: '110 BPM bright major, clean claps, optimistic', bpm: 110, key: 0, harmony: CMAJ, kick: 'four', clap: true, hats: 'house', bass: 'offbeat', swing: 0, pad: 1.1, fx: 0.7, bells: true },
-  uplifting: { label: 'Uplifting', desc: '124 BPM major key, big builds and bells', bpm: 124, key: 2, harmony: CMAJ, kick: 'four', clap: true, hats: 'house', bass: 'offbeat', swing: 0, pad: 1.2, fx: 1.2, bells: true },
-  cinematic: { label: 'Cinematic', desc: '100 BPM epic: no hats, huge impacts, long pads', bpm: 100, key: -3, harmony: DARK, kick: 'half', clap: false, hats: 'none', bass: 'long', swing: 0, pad: 1.5, fx: 1.5, bells: true },
+  house: { label: 'House', desc: '120 BPM four-on-the-floor, offbeat bass, A minor (the original)', bpm: 120, key: 0, harmony: AM, kick: 'four', clap: true, hats: 'house', bass: 'offbeat', swing: 0, pad: 1, fx: 1, bells: true, master: 'clean', duck: 0.3 },
+  techno: { label: 'Techno', desc: '128 BPM driving 16ths, dark minor, sparse harmony', bpm: 128, key: -4, harmony: DARK, kick: 'four', clap: true, hats: 'sixteenth', bass: 'rolling', swing: 0, pad: 0.6, fx: 1.1, bells: false, master: 'punchy', duck: 0.6 },
+  chill: { label: 'Chill', desc: '92 BPM laid-back swing, soft kick, warm pads', bpm: 92, key: -7, harmony: AM, kick: 'soft', clap: false, hats: 'swing', bass: 'long', swing: 0.18, pad: 1.3, fx: 0.55, bells: true, master: 'warm', duck: 0.35 },
+  trap: { label: 'Trap', desc: '140 BPM half-time, rolling hats, long 808 bass', bpm: 140, key: -5, harmony: DARK, kick: 'half', clap: true, hats: 'trap', bass: '808', swing: 0, pad: 0.8, fx: 1.2, bells: false, master: 'punchy', duck: 0.55 },
+  corporate: { label: 'Corporate', desc: '110 BPM bright major, clean claps, optimistic', bpm: 110, key: 0, harmony: CMAJ, kick: 'four', clap: true, hats: 'house', bass: 'offbeat', swing: 0, pad: 1.1, fx: 0.7, bells: true, master: 'broadcast', duck: 0.3 },
+  uplifting: { label: 'Uplifting', desc: '124 BPM major key, big builds and bells', bpm: 124, key: 2, harmony: CMAJ, kick: 'four', clap: true, hats: 'house', bass: 'offbeat', swing: 0, pad: 1.2, fx: 1.2, bells: true, master: 'wide', duck: 0.45 },
+  cinematic: { label: 'Cinematic', desc: '100 BPM epic: no hats, huge impacts, long pads', bpm: 100, key: -3, harmony: DARK, kick: 'half', clap: false, hats: 'none', bass: 'long', swing: 0, pad: 1.5, fx: 1.5, bells: true, master: 'wide', duck: 0.25 },
 };
 
 // ── motion: how hard things hit ──────────────────────────────────────────
@@ -202,6 +204,23 @@ export function styleFromColor(color) {
   return { accent: toHex(accent), accent2: toHex(accent2), ink: toHex(ink) };
 }
 
+// Brand-kit style for a captured site (layout.brandKit): colours + fonts, and
+// the logo as a stage URL (`${site.base}logo.svg`) when the capture saved one.
+export function brandFromSite(site) {
+  const kit = site?.brandKit;
+  if (!kit) return null;
+  const st = brandStyle(kit);
+  if (!st) return null;
+  const { logo, logoTone, contrast, ...rest } = st;
+  const out = { ...rest };
+  for (const k of ['sans', 'display']) if (!FONTS[out[k]]) delete out[k];
+  if (logo) {
+    out.logo = `${site.base || ''}${logo}`;
+    out.logoTone = logoTone || null;
+  }
+  return out;
+}
+
 // ── resolution ───────────────────────────────────────────────────────────
 const pick = (table, value, kind) => {
   if (value == null || value === '') return null;
@@ -223,8 +242,13 @@ export function resolvePresets(raw = {}, site = null) {
   const st = named(raw.style, bundle.style);
   let style = { ...pick(STYLES, st.name, 'style') };
   if (style.auto) {
-    const derived = styleFromColor(site?.themeColor || site?.brandColor);
-    style = { ...STYLES.woodmart, ...(derived || {}), label: 'Auto', desc: STYLES.auto.desc, auto: true, derived: !!derived };
+    const meta = { label: style.label, desc: style.desc, auto: true, brand: !!style.brand };
+    const kit = brandFromSite(site);
+    if (kit) style = { ...STYLES.woodmart, ...kit, ...meta, derived: true, source: 'brandKit' };
+    else {
+      const derived = styleFromColor(site?.themeColor || site?.brandColor);
+      style = { ...STYLES.woodmart, ...(derived || {}), ...meta, derived: !!derived, source: derived ? 'themeColor' : 'default' };
+    }
   }
   style = { ...style, ...st.over, name: st.name };
   for (const k of ['accent', 'accent2', 'ink']) if (!parseColor(style[k])) throw new Error(`config: style.${k} must be a colour like #83b735`);
