@@ -4,6 +4,7 @@ import path from 'node:path';
 import { ROOT } from '../render/browser.js';
 import { buildLabels, pickLanguage, stripHtml } from './labels.js';
 import { buildFontCss, createPages, makeContactSheet, pool, renderProduct, safeName } from './render.js';
+import { organizePromo } from './organize.js';
 
 export const DEFAULT_CONFIG = {
   brand: { name: '', tagline: '' },
@@ -264,6 +265,11 @@ export async function runPromo(opts = {}) {
   const csvFile = path.join(outDir, 'prom-images.csv');
   await writeCsv(csvRows, csvFile);
 
+  let organized = null;
+  if (opts.organize) {
+    organized = await organizePromo({ outDir, manifest, batchSize: Number(opts.batchSize) || 500 });
+  }
+
   if (opts.sheet !== false) {
     try {
       for (const variant of variants) {
@@ -289,5 +295,5 @@ export async function runPromo(opts = {}) {
   console.log(`  csv:      ${path.relative(ROOT, csvFile)}`);
   if (warnings.size) console.log(`  warnings: ${[...warnings.entries()].map(([k, v]) => `${k}×${v}`).join(', ')}`);
   if (failures) console.log(`  failures: ${failures} (see manifest.json)`);
-  return { products: products.length, failures, outDir, manifest, csvFile };
+  return { products: products.length, failures, outDir, manifest, csvFile, organized };
 }

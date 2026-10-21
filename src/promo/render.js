@@ -169,15 +169,16 @@ export async function trimImage(page, dataUrl) {
   return result;
 }
 
-export async function renderProduct(page, { product, labels, config, outDir, variants, fontsCss, cacheDir, force = false, baseName }) {
-  const source = await loadSourceImage(product, cacheDir, { force });
+export async function renderProduct(page, { product, labels, config, outDir, variants, fontsCss, cacheDir, baseName }) {
+  const source = await loadSourceImage(product, cacheDir);
   const mime = source.mime || 'image/jpeg';
   const dataUrl = `data:${mime};base64,${source.buffer.toString('base64')}`;
-  const trim = await trimImage(page, dataUrl);
+  const featuredOnly = variants.length === 1 && variants[0] === 'featured';
+  const trim = featuredOnly ? null : await trimImage(page, dataUrl);
   const heroLen = labels.hero ? `${labels.hero.value || ''}${labels.hero.unit || ''}`.length : 99;
-  const portrait = trim.width / trim.height < 0.92 && heroLen <= 4 && labels.hero?.key !== 'material';
-  const layout = portrait ? 'portrait' : 'wide';
-  const photoCard = trim.whiteRatio < 0.35;
+  const portrait = !featuredOnly && trim.width / trim.height < 0.92 && heroLen <= 4 && labels.hero?.key !== 'material';
+  const layout = featuredOnly ? 'featured' : portrait ? 'portrait' : 'wide';
+  const photoCard = !featuredOnly && trim.whiteRatio < 0.35;
   const name = baseName || `${product.id}-${safeName(product.sku || product.title)}`;
   const files = {};
 

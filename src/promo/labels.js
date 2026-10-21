@@ -13,13 +13,14 @@ export const norm = (value) =>
 
 const keyOf = (value) =>
   norm(value)
+    .replace(/,\s*[а-яa-z%]+$/u, '')
     .replace(/^pa_/, '')
     .replace(/[^\p{L}\p{N}]+/gu, '-')
     .replace(/^-+|-+$/g, '');
 
 export const ATTRIBUTE_ALIASES = {
   color: ['колір', 'колір товару', 'цвет', 'color', 'pa_color', 'забарвлення', 'основний колір'],
-  material: ['матеріал', 'материал', 'тканина', 'ткань', 'material', 'pa_material', 'тип матеріалу', 'матеріал верху'],
+  material: ['матеріал', 'материал', 'тканина', 'ткань', 'material', 'pa_material', 'тип матеріалу', 'матеріал верху', 'матеріал корпусу', 'материал корпуса'],
   volume: ['обʼєм', "об'єм", 'обєм', 'объем', 'volume', 'pa_volume', 'літраж', 'литраж', 'місткість'],
   size: ['розмір', 'размер', 'size', 'pa_size', 'розміри', 'размеры', 'розмірна сітка'],
   shoeSize: ['розмір взуття', 'размер обуви', 'shoe size', 'pa_shoe_size', 'розмір взуття (eu)'],
@@ -27,11 +28,18 @@ export const ATTRIBUTE_ALIASES = {
   brand: ['виробник', 'производитель', 'brand', 'pa_vyrobnyk', 'бренд', 'manufacturer', 'торгова марка'],
   kind: ['вид виробу', 'вид', 'тип', 'product_kind', 'pa_product_kind', 'категорія', 'тип товару'],
   purpose: ['призначення', 'назначение', 'purpose', 'pa_purpose', 'для кого'],
-  protection: ['захист', 'protection_area', 'pa_protection_area', 'зона захисту', 'клас захисту', 'protection_class'],
+  protection: ['захист', 'protection_area', 'pa_protection_area', 'зона захисту'],
+  protection_class: ['клас захисту', 'класс защиты', 'тип захисту', 'тип защиты', 'ступінь захисту', 'protection_class', 'захист від пилу'],
   mount: ['система кріплення', 'система крепления', 'mount', 'pa_systema_kriplennia', 'кріплення', 'крепление'],
+  capacity: ['ємність', 'ємність акумулятора', 'ємність батареї', 'емкость', 'емкость аккумулятора', 'capacity'],
+  voltage: ['напруга', 'напряжение', 'вхідна напруга', 'вихідна напруга', 'выходное напряжение', 'напряжение питания', 'живлення', 'питание', 'voltage'],
+  power: ['потужність', 'мощность', 'вихідна потужність', 'power'],
+  current: ['струм', 'струм заряду', 'ток', 'ток заряда', 'сила струму', 'номінальна сила струму', 'current'],
+  holding: ['сила утримання', 'зусилля утримання', 'holding'],
+  type: ['тип акумулятора', 'тип аккумулятора', 'тип пристрою', 'тип устройства', 'тип корпусу', 'тип токовиводу', 'тип токовывода', 'тип підключення', 'тип покриття', 'тип', 'type'],
   pattern: ['візерунок', 'рисунок', 'pattern', 'pa_patterns', 'камуфляж', 'принт'],
   condition: ['стан', 'состояние', 'condition', 'pa_condition'],
-  warranty: ['гарантія', 'гарантия', 'warranty', 'pa_warranty', 'гарантійний термін'],
+  warranty: ['гарантія', 'гарантия', 'warranty', 'pa_warranty', 'гарантійний термін', 'гарантийный срок'],
   length: ['довжина', 'длина', 'length', 'pa_dovzhyna'],
   weight: ['вага', 'вес', 'weight', 'pa_vaga', 'pa_weight'],
   insulation: ['утеплювач', 'утеплитель', 'insulation', 'pa_insulation'],
@@ -155,6 +163,29 @@ export function discountPercent(regularPrice, salePrice, price) {
   return Math.round((1 - sale / regular) * 100);
 }
 
+const UNIT_MAP = {
+  мм: 'ММ', см: 'СМ', м: 'М', кг: 'КГ', г: 'Г', в: 'В', v: 'В', вт: 'ВТ', w: 'ВТ',
+  ватт: 'ВТ', вольт: 'В', а: 'А', a: 'А', ампер: 'А', ма: 'МА', ma: 'МА', ah: 'AH',
+  маг: 'МАГ', mah: 'МАГ', год: 'ГОД', міс: 'МІС', місяць: 'МІС', місяців: 'МІС', шт: 'ШТ', '%': '%',
+};
+
+const fmtNum = (value) => Number(value).toLocaleString('uk-UA', { maximumFractionDigits: 2, useGrouping: false });
+
+export function formatMeasure(value, fallback = '') {
+  const text = cleanUnit(value).replace(/,/g, '.').replace(/\s+/g, ' ');
+  if (!text) return '';
+  const range = text.match(/(-?\d+(?:\.\d+)?)\s*([-–—xх×])\s*(-?\d+(?:\.\d+)?)\s*([a-zA-Zа-яіїєґ%]+)?/i);
+  if (range) {
+    const sep = /[xх×]/.test(range[2]) ? '×' : '–';
+    const unit = (range[4] || fallback).toLowerCase();
+    return `${fmtNum(range[1])}${sep}${fmtNum(range[3])} ${UNIT_MAP[unit] || unit.toUpperCase()}`.trim();
+  }
+  const match = text.match(/(-?\d+(?:\.\d+)?)\s*([a-zA-Zа-яіїєґ%]+)?/i);
+  if (!match) return text.toUpperCase();
+  const unit = (match[2] || fallback).toLowerCase();
+  return `${fmtNum(match[1])} ${UNIT_MAP[unit] || unit.toUpperCase()}`.trim();
+}
+
 export function formatSeason(value) {
   const text = norm(value);
   const spring = /весн/.test(text);
@@ -223,15 +254,30 @@ const TITLE_KINDS = [
   [/аптечк/i, 'АПТЕЧКА'],
   [/дощовик|дождевик/i, 'ДОЩОВИК'],
   [/фліс|флис/i, 'ФЛІСКА'],
+  [/акумулятор|аккумулятор|батарея|акб/i, 'АКУМУЛЯТОР'],
+  [/блок питания|джерело живлення|источник питания/i, 'БЛОК ЖИВЛЕННЯ'],
+  [/замок/i, 'ЗАМОК'],
+  [/клавіатур|клавиатур/i, 'КЛАВІАТУРА'],
+  [/камера|відеоспостереження|видеонаблюдение/i, 'КАМЕРА'],
+  [/інвертор|инвертор/i, 'ІНВЕРТОР'],
+  [/зарядн|зарядний/i, 'ЗАРЯДНИЙ ПРИСТРІЙ'],
+  [/кабель/i, 'КАБЕЛЬ'],
+  [/комутатор/i, 'КОМУТАТОР'],
+  [/роутер|маршрутизатор/i, 'РОУТЕР'],
+  [/сонячн|солнечн/i, 'СОНЯЧНА ПАНЕЛЬ'],
+  [/ліхтар|фонар/i, 'ЛІХТАР'],
+  [/навушник|беруші|беруши/i, 'НАВУШНИКИ'],
 ];
 
 export function productKind(product, attributes) {
   const explicit = cleanUnit(attributes.kind || attributes.protection);
   const generic = /тактичн|військов|военн|для загального|загальн|спецодяг|аксесуар|інше|другое/i.test(explicit);
   if (explicit && explicit.length <= 28 && !generic) return explicit.toUpperCase();
-  const haystack = `${product.title || ''} ${(product.categories || []).join(' ')}`;
+  const categories = (product.categories || []).map((c) => (typeof c === 'string' ? c : c?.name)).filter(Boolean);
+  const haystack = `${product.title || ''} ${categories.join(' ')}`;
   for (const [re, kind] of TITLE_KINDS) if (re.test(haystack)) return kind;
-  const category = (product.categories || [])[0];
+  const genericCategory = /^(новинки|новинка|залишки|акції|акции|распродажа|sale|без категорії|інше|разное)$/i;
+  const category = categories.find((c) => !genericCategory.test(c.trim())) || categories[0];
   return category ? category.toUpperCase().slice(0, 24) : 'ТОВАР';
 }
 
@@ -308,18 +354,19 @@ export function extractFeatures(product, attributes, text, lang = 'uk') {
   const uk = lang !== 'ru';
   const features = [];
   const push = (feature) => {
-    if (!feature || features.some((f) => f.key === feature.key && f.value === feature.value)) return;
+    if (!feature || features.some((f) => norm(f.value) === norm(feature.value))) return;
     features.push(feature);
   };
 
   const material = cleanUnit(attributes.material);
   if (material) {
     const m = material.match(/(cordura|oxford)\s*(\d{3,4})\s*d?/i);
+    const genericMaterial = /пластик|метал|сталь|скло|алюмін|abs|pvc/i.test(material);
     push({
       key: 'material',
       value: m ? `${m[1].toUpperCase()} ${m[2]}D` : shortMaterial(material).toUpperCase(),
       caption: uk ? 'МАТЕРІАЛ' : 'МАТЕРИАЛ',
-      priority: 96,
+      priority: genericMaterial ? 40 : 96,
       source: 'attribute:material',
     });
   }
@@ -374,14 +421,58 @@ export function extractFeatures(product, attributes, text, lang = 'uk') {
     push({ key: 'molle', value: 'MOLLE', caption: uk ? 'МОДУЛЬНЕ КРІПЛЕННЯ' : 'МОДУЛЬНОЕ КРЕПЛЕНИЕ', priority: 84, source: 'attribute:mount' });
   }
 
-  const length = numberIn(attributes.length);
-  if (length != null && length > 0) {
-    push({ key: 'length', value: `${length} СМ`, caption: uk ? 'ДОВЖИНА' : 'ДЛИНА', priority: 54, source: 'attribute:length' });
+  const capacity = cleanUnit(attributes.capacity);
+  if (capacity) {
+    const unit = numberIn(capacity) >= 1000 ? 'МАГ' : 'AH';
+    push({ key: 'capacity', value: formatMeasure(capacity, unit), caption: uk ? 'ЄМНІСТЬ' : 'ЕМКОСТЬ', priority: 108, source: 'attribute:capacity' });
+  }
+
+  const power = cleanUnit(attributes.power);
+  if (power) {
+    push({ key: 'power', value: formatMeasure(power, 'ВТ'), caption: uk ? 'ПОТУЖНІСТЬ' : 'МОЩНОСТЬ', priority: 107, source: 'attribute:power' });
+  }
+
+  const holding = cleanUnit(attributes.holding);
+  if (holding) {
+    push({ key: 'holding', value: formatMeasure(holding, 'КГ'), caption: uk ? 'УТРИМАННЯ' : 'УДЕРЖАНИЕ', priority: 106, source: 'attribute:holding' });
+  }
+
+  const voltage = cleanUnit(attributes.voltage);
+  if (voltage) {
+    push({ key: 'voltage', value: formatMeasure(voltage, 'В'), caption: uk ? 'НАПРУГА' : 'НАПРЯЖЕНИЕ', priority: 100, source: 'attribute:voltage' });
+  }
+
+  const current = cleanUnit(attributes.current);
+  if (current) {
+    const unit = numberIn(current) >= 100 ? 'МА' : 'А';
+    push({ key: 'current', value: formatMeasure(current, unit), caption: uk ? 'СТРУМ' : 'ТОК', priority: 99, source: 'attribute:current' });
+  }
+
+  const protectionClass = cleanUnit(attributes.protection_class);
+  if (protectionClass) {
+    push({ key: 'protection_class', value: protectionClass.toUpperCase(), caption: uk ? 'ЗАХИСТ' : 'ЗАЩИТА', priority: 98, source: 'attribute:protection_class' });
+  }
+
+  const type = shortValue(attributes.type, 18).split(/\s+/)[0];
+  const genericType = /^(замки|аксесуари|аксессуары|жіноча|женская|чоловіча|мужская|тактичні|тактические|військові|военные|новинки|інше|разное)$/i;
+  const kind = productKind(product, attributes);
+  if (type && !genericType.test(type) && !norm(type).startsWith(norm(kind))) {
+    push({ key: 'type', value: type.toUpperCase(), caption: uk ? 'ТИП' : 'ТИП', priority: 74, source: 'attribute:type' });
+  }
+
+  const length = cleanUnit(attributes.length);
+  if (length) {
+    push({ key: 'length', value: formatMeasure(length, 'СМ'), caption: uk ? 'ДОВЖИНА' : 'ДЛИНА', priority: 54, source: 'attribute:length' });
+  }
+
+  const weight = cleanUnit(attributes.weight);
+  if (weight && numberIn(weight) != null) {
+    push({ key: 'weight', value: formatMeasure(weight, 'КГ'), caption: uk ? 'ВАГА' : 'ВЕС', priority: 56, source: 'attribute:weight' });
   }
 
   const warranty = cleanUnit(attributes.warranty);
   if (warranty && /\d/.test(warranty)) {
-    push({ key: 'warranty', value: `ГАРАНТІЯ ${warranty}`, caption: uk ? 'ОФІЦІЙНА' : 'ОФИЦИАЛЬНАЯ', priority: 52, source: 'attribute:warranty' });
+    push({ key: 'warranty', value: formatMeasure(warranty, 'МІС'), caption: uk ? 'ГАРАНТІЯ' : 'ГАРАНТИЯ', priority: 52, source: 'attribute:warranty' });
   }
 
   const purpose = cleanUnit(attributes.purpose);
@@ -423,7 +514,7 @@ export function buildLabels(product, config = {}) {
   if (size) heroes.push({ key: 'size', value: size, unit: '', caption: lang === 'ru' ? 'РАЗМЕРЫ' : 'РОЗМІРИ', priority: clothing ? 100 : 70, source: 'attribute:size' });
   if (discount >= 15 && showDiscount) heroes.push({ key: 'discount', value: `-${discount}%`, unit: '', caption: lang === 'ru' ? 'СКИДКА' : 'ЗНИЖКА', priority: 94, source: 'price' });
   const materialFeature = features.find((f) => f.key === 'material');
-  if (materialFeature) {
+  if (materialFeature && materialFeature.priority >= 80) {
     const m = materialFeature.value.match(/^(CORDURA|OXFORD)\s*(\d{3,4}D)$/i);
     heroes.push({
       key: 'material',
@@ -433,6 +524,11 @@ export function buildLabels(product, config = {}) {
       priority: 90,
       source: materialFeature.source,
     });
+  }
+
+  for (const [key, priority] of [['capacity', 108], ['power', 107], ['holding', 106], ['voltage', 100], ['current', 99], ['protection_class', 98], ['pockets', 82]]) {
+    const feature = features.find((f) => f.key === key);
+    if (feature) heroes.push({ key, value: feature.value, unit: '', caption: feature.caption, priority, source: feature.source });
   }
 
   heroes.sort((a, b) => b.priority - a.priority);

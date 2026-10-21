@@ -271,9 +271,26 @@ node cli.js promo --feed work/promo-pilot/feed.json --limit 10 --force
 
 # Optional strict cut-out set instead of the default featured image
 node cli.js promo --feed work/promo-pilot/feed.json --variants clean --out-dir out/promo/clean
+
+# Full catalog: export every published product, render one featured image each, lay out for import
+WP_API_URL=https://example-store.com WP_API_USERNAME=… WP_API_PASSWORD=… \
+  node scripts/export-woo-feed.mjs --all --out work/promo-all/feed.json --concurrency 4
+node cli.js promo --feed work/promo-all/feed.json --out-dir out/promo/all \
+  --workers 6 --organize --batch-size 500 --no-sheet
 ```
 
 Output: `out/promo/pilot/<id>-<sku>-featured.jpg`, `manifest.json`, `prom-images.csv` (`sku,name,main_image,badge_image,info_image,source_image`; `main_image` is the featured image when present), and `sheet-featured.jpg` for review.
+
+`--organize` adds import-ready folders (hard links, so no extra disk):
+
+```
+out/promo/all/import/<sku>.jpg                 flat, one image per product
+out/promo/all/by-category/<category-slug>/     browse / category uploads
+out/promo/all/batches/batch-001/<sku>.jpg      500-file chunks for bulk uploads
+out/promo/all/import-map.csv                   sku → file / category_file / batch_file
+```
+
+The batch is resumable: existing `<id>-<sku>-featured.jpg` files are skipped unless `--force` is set. `--no-sheet` skips the review sheets on a full run.
 
 The look is set in `promo-images.config.json`: brand name/tagline, theme colours, language, max chips, discount labels and the banned-claims list. `--variants featured,clean,badge,info`, `--no-sheet` and `--base-url https://…` are available.
 

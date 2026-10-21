@@ -119,6 +119,8 @@ const { positionals, values: o } = parseArgs({
     'base-url': { type: 'string' },
     'dry-run': { type: 'boolean', default: false },
     sheet: { type: 'boolean', default: true },
+    organize: { type: 'boolean', default: false },
+    'batch-size': { type: 'string' },
   },
 });
 const cmd = positionals[0] || 'all';
@@ -585,6 +587,8 @@ async function promo() {
     baseUrl: o['base-url'],
     dryRun: o['dry-run'],
     sheet: o.sheet,
+    organize: o.organize,
+    batchSize: o['batch-size'],
     workers: o.workers,
     force: o.force,
   });
