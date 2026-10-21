@@ -219,16 +219,20 @@ export function synthesize({ sampleRate: SR = 48000 } = {}) {
   if (CONFIG.mode === 'media') {
     const M = T.m;
     const CH = H.prog;
-    for (let t0 = 0.2, i = 0; t0 < M.lockup[0]; t0 += 2, i++) {
-      const len = Math.min(2.15, M.lockup[0] - t0);
+    // a long end card (e.g. a spoken call to action) keeps the music going under it
+    const until = M.endCard[1] - M.endCard[0] > 4 ? M.end - 0.8 : M.lockup[0];
+    for (let t0 = 0.2, i = 0; t0 < until; t0 += 2, i++) {
+      const len = Math.min(2.15, until - t0);
       add(t0, len, pad(CH[i % 4].map(note), len, 0.15, 0.25, 520, 1300), { gain: (0.22) * PAD, send: 0.55 });
     }
     add(0, 0.7, riser(0.7, 150, 1400), { gain: 0.35 * FX, send: 0.4 });
     add(0.2, 1.1, impact, { gain: 0.7 * FX, send: 0.5 });
-    beats(0.2, M.lockup[0]).forEach((b, i) => groove(b, i, { k: 0.85 }));
+    beats(0.2, until).forEach((b, i) => groove(b, i, { k: 0.85 }));
     M.items.forEach((it, i) => {
       add(it.start - 0.05, 0.28, whoosh(0.28), { gain: 0.22, pan: i % 2 ? 0.4 : -0.4 });
       if (it.kind === 'video') add(it.start, 0.35, whoosh(0.35, false), { gain: 0.12, pan: 0.2 });
+      // an accented slide (e.g. the price) lands on a hit
+      if (it.hit) add(it.start + (it.caption?.delay || 0.12) + 0.3, 1.1, impact, { gain: 0.6 * FX, send: 0.5 });
     });
     add(M.endCard[0] - 0.05, 1.2, impact, { gain: 0.65 * FX, send: 0.5 });
     add(M.endCard[0], 0.5, crash, { gain: 0.16 * FX, send: 0.4 });

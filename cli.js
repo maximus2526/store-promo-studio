@@ -13,10 +13,11 @@
 //   node cli.js preview  [project]   live loop in your browser
 //   node cli.js social   [project]   captions, thumbnails and a per-platform publish plan
 //   node cli.js publish  [project]   upload to YouTube / Instagram / Facebook / TikTok (--yes to post)
+//   node cli.js promo                Prom product images from a Woo JSON feed → out/promo/<name>/
 //
 // [project] is a name in projects/ or a path to a .json config (default: promo.config.json).
 // `all` and `video` open a progress window (live frame, ETA, Stop); --no-window disables it.
-import { mkdir, writeFile, readFile, stat } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, stat, rename } from 'node:fs/promises';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -36,6 +37,7 @@ import { PROVIDERS, providerStatus, loadGenCredentials, normaliseJob, runJob } f
 import { preflight } from './src/render/preflight.js';
 import { buildSocialKit, publishKit } from './src/social/index.js';
 import { importMedia } from './src/media/import.js';
+import { runPromo } from './src/promo/index.js';
 import { slug } from './src/config.js';
 
 const { positionals, values: o } = parseArgs({
@@ -97,6 +99,20 @@ const { positionals, values: o } = parseArgs({
     'video-url': { type: 'string' },
     yes: { type: 'boolean', default: false },
     render: { type: 'boolean', default: false },
+    // promo images (Prom / marketplace cards)
+    feed: { type: 'string' },
+    'product-id': { type: 'string' },
+    variants: { type: 'string' },
+    'out-dir': { type: 'string' },
+    'promo-config': { type: 'string' },
+    lang: { type: 'string' },
+    limit: { type: 'string' },
+    offset: { type: 'string' },
+    sku: { type: 'string' },
+    category: { type: 'string' },
+    'base-url': { type: 'string' },
+    'dry-run': { type: 'boolean', default: false },
+    sheet: { type: 'boolean', default: true },
   },
 });
 const cmd = positionals[0] || 'all';
@@ -154,7 +170,7 @@ async function loadProject() {
   return { file, raw, config, work };
 }
 
-const P = ['new', 'import'].includes(cmd) || (cmd === 'presets' && !o.preview && !o.listen) || (cmd === 'generate' && o.list) ? null : await loadProject();
+const P = ['new', 'import', 'promo'].includes(cmd) || (cmd === 'presets' && !o.preview && !o.listen) || (cmd === 'generate' && o.list) ? null : await loadProject();
 const FORMAT = P?.config.format?.name || 'landscape';
 const PROJECT_FORMAT = P ? resolveConfig(JSON.parse(await readFile(P.file, 'utf8'))).format.name : 'landscape';
 const WORK = P?.work;
@@ -314,6 +330,27 @@ async function audio() {
     console.log('▶ Synthesizing soundtrack…');
     await writeFile(AUDIO, toWav(synthesize()));
   }
+  // voiceover on top: the music ducks under the voice (sidechain), voice stays dry and clear
+  const V = P.config.audio?.voice;
+  if (V) {
+    preflight({ ffmpeg: true });
+    const file = path.isAbsolute(V.file || V) ? V.file || V : path.join(WORK, V.file || V);
+    await stat(file);
+    const delay = Math.round((V.offset || 0) * 1000);
+    const music = V.musicGain ?? 0.32;
+    console.log(`▶ Mixing voiceover ${rel(file)} (music ×${music}, ducked)…`);
+    const tmp = AUDIO.replace(/\.wav$/, '.mix.wav');
+    await run([
+      '-i', AUDIO, '-i', file,
+      '-filter_complex',
+      `[1:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${delay}|${delay},highpass=f=70,acompressor=threshold=-20dB:ratio=3:attack=5:release=120,volume=${V.gain ?? 1.8},apad[v];` +
+      `[v]asplit=2[vk][vm];[0:a]volume=${music}[m];` +
+      '[m][vk]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=350[md];' +
+      '[md][vm]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95',
+      '-t', String(timeline.DURATION), '-ar', '48000', '-c:a', 'pcm_s16le', tmp,
+    ]).done;
+    await rename(tmp, AUDIO);
+  }
   console.log(`✓ ${rel(AUDIO)}`);
 }
 
@@ -449,6 +486,26 @@ async function publish() {
   });
 }
 
+async function promo() {
+  return runPromo({
+    feed: o.feed,
+    productId: o['product-id'],
+    variants: o.variants,
+    outDir: o['out-dir'],
+    configFile: o['promo-config'],
+    language: o.lang,
+    limit: o.limit,
+    offset: o.offset,
+    sku: o.sku,
+    category: o.category,
+    baseUrl: o['base-url'],
+    dryRun: o['dry-run'],
+    sheet: o.sheet,
+    workers: o.workers,
+    force: o.force,
+  });
+}
+
 // ── run ────────────────────────────────────────────────────────
 // `presets`: the catalog; --preview renders one still per style into a contact
 // sheet; --listen writes a short sample of every music preset for this project.
@@ -546,6 +603,7 @@ async function generate() {
 const steps = {
   generate,
   presets,
+  promo,
   new: newProject,
   import: importCommand,
   capture, video, audio, mux, stills, preview, social, publish,

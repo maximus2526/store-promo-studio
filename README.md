@@ -48,6 +48,18 @@ Formats: `landscape` (1920×1080) and `reels` (1080×1920). Set `"format"` in th
 
 **Media mode** accepts a folder (or a list of files) of images and videos plus optional music. Images are normalised to at most 2560 px on the long side; clips are trimmed to 8 s, normalised to 30 fps and transcoded to **VP9/WebM** because Playwright's Chromium has no H.264 decoder. The final video is still H.264. Import writes `work/<name>/media/manifest.json` and creates `projects/<name>.json`, so you can edit the title, subtitle, CTA and URL before rendering.
 
+### Voiceover reels (media mode)
+
+A media project can be cut to a voiceover instead of the beat:
+
+- **Timed shots:** a manifest item with `start` and `end` (seconds) is placed exactly there; `rate` slows/speeds a clip's playback.
+- **Feature callouts:** `caption: { kicker, title, sub, style, delay }` on an item draws a kicker label and a big title (animated with the `textFx` preset) over that shot. `style: "price"` makes a centered price tag; `hit: true` adds an impact sound when it lands.
+- **Subtitles:** `media.subtitles` is a list of `{ start, end, words: [{ w, s, e }] }` groups. They pop in Reels-style, the spoken word lit in the accent colour, and stop when the end card starts.
+- **End card:** `media.end: { start, end }`, `endImage` (a file in `media/`), `endLines`, `handle`; `media.intro: false` and `media.progress: false` hide the intro title and the story bars.
+- **Voice:** `audio.voice: { file, offset, musicGain, gain }` (file relative to `work/<name>/`) is mixed over the soundtrack in the `audio` step; the music ducks under the voice (sidechain). A long end card keeps the music going under a spoken call to action.
+
+`work/ranger70/build_reel.py` is a complete example: Higgs TTS voiceover, FLUX.2 klein scenes, Wan 2.2 clips and product photos cut into a 55 s reel.
+
 ## Project config
 
 A project can be as small as this:
@@ -166,6 +178,41 @@ Keys come from environment variables or `providers.local.json` (git-ignored; tem
 ]
 ```
 
+## Prom product images
+
+`node cli.js promo` turns a WooCommerce product feed into **1280×1280 JPGs** for Prom / marketplace cards. The default is one `featured` image per product: the **full original photo fills the frame**, and the badges / chips are overlaid on it. It writes files, `manifest.json` and `prom-images.csv`; it never changes the site.
+
+| Variant | Use | What is on it |
+|---|---|---|
+| `featured` (default) | Main featured image | Full-bleed source photo, top/bottom scrims, one factual hero spec (volume, size range, material, discount), up to three chips, country flag, brand |
+| `clean` | Optional strict slot | Product on a light/white background, no text or logos — for Prom moderation / Google Merchant Center |
+| `badge` | Optional slot 2 / A-B test | Cut-out product with one hero spec and up to three chips |
+| `info` | Optional slot 3 | A compact feature card built from the same real attributes |
+
+Labels are built only from the product's attributes and description: volume, material (Cordura/Oxford/Rip-Stop/…), waterproof, MOLLE, pockets, lining, season, country, size range, discount. Subjective claims ("best", "100%", "top") are filtered out. The manifest lists every label and warnings for risky source photos (`weapon_or_ammo_risk`; `non_white_bg` only when the optional `clean` variant is requested).
+
+```bash
+# 1. Export products from WooCommerce (Basic Auth; category + page, because Cloudflare blocks per_page)
+WP_API_URL=https://example-store.com WP_API_USERNAME=… WP_API_PASSWORD=… \
+  node scripts/export-woo-feed.mjs --categories 15,16,17 --limit 30 --out work/promo-pilot/feed.json
+
+# 2. Render the pilot
+node cli.js promo --feed work/promo-pilot/feed.json --out-dir out/promo/pilot --workers 4
+
+# One product, dry run, or a subset
+node cli.js promo --feed work/promo-pilot/feed.json --product-id 68202 --dry-run
+node cli.js promo --feed work/promo-pilot/feed.json --limit 10 --force
+
+# Optional strict cut-out set instead of the default featured image
+node cli.js promo --feed work/promo-pilot/feed.json --variants clean --out-dir out/promo/clean
+```
+
+Output: `out/promo/pilot/<id>-<sku>-featured.jpg`, `manifest.json`, `prom-images.csv` (`sku,name,main_image,badge_image,info_image,source_image`; `main_image` is the featured image when present), and `sheet-featured.jpg` for review.
+
+The look is set in `promo-images.config.json`: brand name/tagline, theme colours, language, max chips, discount labels and the banned-claims list. `--variants featured,clean,badge,info`, `--no-sheet` and `--base-url https://…` are available.
+
+**Prom rules worth remembering:** max side 1280 px; at least 3 photos per product; Prom recommends clean main photos for search/Google, so keep the optional `clean` variant for a strict slot; no subjective claims, no contact data, no weapons/ammo/magazines in photos.
+
 ## Commands
 
 `[project]` is a name from `projects/` or a path to a `.json` file. It defaults to `promo.config.json`.
@@ -183,6 +230,7 @@ Keys come from environment variables or `providers.local.json` (git-ignored; tem
 | `node cli.js preview [project]` | Live loop in your browser |
 | `node cli.js generate [project] --provider p --prompt "…" [--kind video] [--import]` | AI images / clips from cloud or local models → `work/<name>/gen/` |
 | `node cli.js presets [project] [--preview] [--listen]` | Look catalog, style contact sheet, music samples |
+| `node cli.js promo --feed feed.json --out-dir out/promo/name` | Prom / marketplace images (clean, badge, info) + manifest + CSV |
 | `node cli.js social [project]` | Captions, thumbnails and a per-platform publish plan in `out/social/<name>/` |
 | `node cli.js publish [project] [--platforms youtube,instagram] [--yes]` | Dry run by default; `--yes` uploads |
 

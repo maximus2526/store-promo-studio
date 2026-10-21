@@ -286,13 +286,20 @@ function mediaTimeline(config, s1) {
   const segs = [];
   let t = 0.2;
   for (const item of items) {
+    // explicit timing (e.g. cut to a voiceover) wins over the beat-cut default
+    if (item.start != null && item.end != null) {
+      segs.push({ ...item, start: r2(item.start), end: r2(item.end), dur: r2(item.end - item.start) });
+      t = item.end;
+      continue;
+    }
     // a clip's segment never outlasts the clip (it would freeze on its last frame)
     const dur = item.kind === 'video' ? Math.max(0.8, Math.min(3.4, (item.duration || 2.4) * 0.92)) : 2.2;
     segs.push({ ...item, start: r2(t), end: r2(t + dur), dur });
     t += dur;
   }
-  const endStart = r2(items.length ? Math.max(t + 0.15, Math.ceil(t / BEAT) * BEAT) : 0.8);
-  const endCard = [endStart, r2(endStart + 2.6)];
+  const end = config.media?.end || {};
+  const endStart = r2(end.start ?? (items.length ? Math.max(t + 0.15, Math.ceil(t / BEAT) * BEAT) : 0.8));
+  const endCard = [endStart, r2(end.end ?? endStart + 2.6)];
   const lockup = [endCard[0], r2(endCard[0] + 1)];
   const m = { start: 0, intro: [0, 0.45], items: segs, endCard, lockup, end: endCard[1], flashes: [0.2, r2(endStart)] };
 

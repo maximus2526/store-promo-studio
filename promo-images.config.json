@@ -1,0 +1,24 @@
+{
+  "brand": {
+    "name": "TRAILGEAR",
+    "tagline": "ТАКТИЧНЕ СПОРЯДЖЕННЯ"
+  },
+  "theme": {
+    "ink": "#14170f",
+    "olive": "#3f4a2e",
+    "accent": "#d96b2b",
+    "paper": "#f2f3ee",
+    "muted": "#6b735c"
+  },
+  "size": 1280,
+  "quality": 92,
+  "variants": ["featured"],
+  "language": "uk",
+  "labels": {
+    "maxChips": 3,
+    "showDiscount": true
+  },
+  "claims": {
+    "banned": ["найкращ", "наилучш", "100%", "топ", "хіт", "хит", "№1", "prom рекомендує", "краща пропозиція"]
+  }
+}

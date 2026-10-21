@@ -12,7 +12,12 @@ const TYPES = { '.json': 'application/json', '.html': 'text/html', '.js': 'text/
 export async function launch() {
   return chromium.launch({
     headless: true,
-    args: ['--force-color-profile=srgb', '--font-render-hinting=none', '--disable-lcd-text', '--hide-scrollbars', ...(process.env.PLAYWRIGHT_NO_SANDBOX ? ['--no-sandbox'] : [])],
+    args: [
+      '--force-color-profile=srgb', '--font-render-hinting=none', '--disable-lcd-text', '--hide-scrollbars',
+      ...(process.env.PLAYWRIGHT_NO_SANDBOX ? ['--no-sandbox'] : []),
+      // opt-in GPU compositing (big blurred backgrounds, video decode); RENDER_GPU=1
+      ...(process.env.RENDER_GPU ? ['--enable-gpu', '--ignore-gpu-blocklist', '--enable-gpu-rasterization', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : ['--use-angle=vulkan'])] : []),
+    ],
   });
 }
 
