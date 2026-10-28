@@ -67,7 +67,16 @@ The server listens on 127.0.0.1 only. Write requests need an `X-Studio: 1` heade
 | **Product** | `new "<prompt + URL>" --product [--product-url URL]` | One product: gallery hero, name, price, attributes and the real product page. `--product-url` picks a specific product; otherwise the first product on the home page is used |
 | **Media** | `node cli.js import <folder> --name my-montage [--reels] [--music file]` | Your uploaded images and clips as a beat-cut montage, with an end card. No site capture needed |
 
-Formats: `landscape` (1920×1080) and `reels` (1080×1920). Set `"format"` in the project or pass `--format reels` to `stills`, `video`, `all`. The capture is shared between both cuts, so you only film the site once.
+Formats:
+
+| Format | Size | Use |
+|---|---|---|
+| `landscape` | 1920×1080 (16:9) | YouTube, websites, Facebook video |
+| `reels` | 1080×1920 (9:16) | Reels, TikTok, Shorts, Stories |
+| `portrait` | 1080×1350 (4:5) | Instagram / Facebook feed posts and feed ads |
+| `square` | 1080×1080 (1:1) | Feed posts, LinkedIn, marketplaces |
+
+Set `"format"` in the project or pass `--format square` to `stills`, `video`, `all`, `export`. Every cut has its own layout: in 4:5 and 1:1 the store pins sit above the browser and the PageSpeed card overlaps its lower half, and product mode puts the photo and the copy side by side in a square. The capture is shared between all cuts, so you only film the site once.
 
 **Product mode** captures the real gallery, price, attributes, description bullets and the add-to-cart interaction. Variable products (a size selector) may not expose a one-click add button; the video then skips the cart segment instead of failing.
 
@@ -310,7 +319,7 @@ The look is set in `promo-images.config.json`: brand name/tagline, theme colours
 | `node cli.js direct [project] [--provider p] [--model m] [--yes]` | LLM director suggestion; `--yes` writes it into the project |
 | `node cli.js prepare [project]` | Writes `work/<name>/config.json` (template copy, look, captured brand) without rendering |
 | `node cli.js import <folder or files…> --name x [--reels] [--music file]` | Imports photos/clips into a media project. Broken files are skipped with a warning; a second import from a different source into the same name needs `--force` |
-| `node cli.js all [project]` | Full pipeline: capture (if needed), audio, video, mux |
+| `node cli.js all [project] [--format reels\|portrait\|square]` | Full pipeline: capture (if needed), audio, video, mux. Another format renders to `out/<name>-<format>.mp4` |
 | `node cli.js capture [project]` | Re-captures the sites into `work/<name>/site<i>/` |
 | `node cli.js video [project] [--from 3 --to 7] [--blur 1] [--workers 6]` | Frames only. `--blur 1` is a quick draft. One Chromium per worker; frames whose motion-blur shutter sees no change skip the in-between samples |
 | `node cli.js audio [project] [--stems]` | Synthesizes and masters the soundtrack; `--stems` also saves the buses |

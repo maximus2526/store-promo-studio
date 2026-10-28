@@ -195,7 +195,7 @@ async function newProjectModal(preset = {}) {
       <textarea id="np-prompt" placeholder="Зроби промо магазину https://…">${esc(preset.prompt || '')}</textarea></label>
     <div class="grid g3">
       <label class="f"><span>Режим</span><select id="np-mode">${['store', 'product', 'media'].map((m) => `<option ${m === (preset.mode || 'store') ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
-      <label class="f"><span>Формат</span><select id="np-format"><option value="landscape">16:9</option><option value="reels" ${preset.format === 'reels' ? 'selected' : ''}>9:16 Reels</option></select></label>
+      <label class="f"><span>Формат</span><select id="np-format">${[['landscape', '16:9'], ['reels', '9:16 Reels'], ['portrait', '4:5 стрічка'], ['square', '1:1 квадрат']].map(([v, l]) => `<option value="${v}" ${preset.format === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f"><span>Назва (необов'язково)</span><input type="text" id="np-name" /></label>
     </div>
     <label class="f" id="np-pu" hidden><span>URL товару (для режиму product)</span><input type="url" id="np-product" /></label>
@@ -454,7 +454,7 @@ function tabAssets(el, p, C, reload) {
       <div class="card"><h2>AI-генерація фото й відео</h2>
         <div class="grid g3"><label class="f"><span>Що</span><select id="g-kind"><option value="image">Фото</option><option value="video">Відео</option></select></label>
           <label class="f"><span>Провайдер</span><select id="g-prov"></select></label>
-          <label class="f"><span>Пропорції</span><select id="g-aspect"><option ${p.format === 'reels' ? '' : 'selected'}>16:9</option><option ${p.format === 'reels' ? 'selected' : ''}>9:16</option><option>1:1</option></select></label></div>
+          <label class="f"><span>Пропорції</span><select id="g-aspect">${['16:9', '9:16', '4:5', '1:1'].map((a) => `<option ${a === ({ reels: '9:16', portrait: '4:5', square: '1:1' }[p.format] || '16:9') ? 'selected' : ''}>${a}</option>`).join('')}</select></label></div>
         <label class="f"><span>Промпт</span><textarea id="g-prompt" placeholder="lifestyle photo of … on a wooden table, soft daylight"></textarea></label>
         <div class="grid g3"><label class="f"><span>Кількість</span><input type="number" id="g-count" value="2" min="1" max="8" /></label>
           <label class="f"><span>Модель</span><input type="text" id="g-model" placeholder="за замовчуванням" /></label>
@@ -521,7 +521,7 @@ function watchDone(id, cb) {
 
 async function tabRender(el, p, C, reload) {
   const jobs = (await api('GET', '/jobs')).filter((j) => j.project === p.name);
-  const formats = ['landscape', 'reels'];
+  const formats = ['landscape', 'reels', 'portrait', 'square'];
   el.innerHTML = `<div class="split"><div class="grid">
       <div class="card"><h2>Рендер</h2>
         <div class="grid g3"><label class="f"><span>Формат</span><select id="r-format">${formats.map((f) => `<option ${f === p.format ? 'selected' : ''}>${f}</option>`).join('')}</select></label>

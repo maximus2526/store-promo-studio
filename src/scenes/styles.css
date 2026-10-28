@@ -662,3 +662,18 @@ i.ch { font-style: inherit; }
 .s3-lockup .lk-logo--light { filter: drop-shadow(0 6px 24px rgba(0,0,0,.45)); }
 .s3-lockup .lk-logo--jpeg { filter: grayscale(1) invert(1); mix-blend-mode: screen; }
 #stage.compact .s3-lockup .lk-logo { max-height: 72px; max-width: 360px; margin-bottom: 12px; }
+
+/* ───────── feed posts (4:5 portrait, 1:1 square) ───────── */
+/* a square has 1080 px of height: smaller product copy in the right column */
+#stage.square .sp-price b { font-size: 40px; }
+#stage.square .sp-desc { font-size: 16px; }
+#stage.square .sp-chip { min-width: 0; }
+/* not a reel: no room for the tall end-card band */
+#stage.feed.tall .s3-lockup, #stage.feed.tall .sp-lockup { height: 400px; padding-bottom: 80px; }
+/* media mode in a square: bigger end card, intro title closer to the bottom */
+#stage.square .sm-copy { bottom: 150px; }
+#stage.square .sm-end .k { font-size: 20px; }
+#stage.square .sm-end h2 { font-size: 100px; margin: 14px 0 26px; }
+#stage.square .sm-end .line { font-size: 32px; }
+#stage.square .sm-end .cta { font-size: 30px; padding: 20px 48px; }
+#stage.square .sm-end .url { font-size: 26px; }

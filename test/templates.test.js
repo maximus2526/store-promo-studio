@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TEMPLATES, applyTemplate, fillTemplateCopy } from '../src/templates/index.js';
 import { BUNDLES, STYLES, MUSIC, MOTION, TRANSITIONS, TEXT_FX, resolvePresets } from '../src/presets/index.js';
-import { resolveConfig } from '../src/config.js';
+import { resolveConfig, FORMATS } from '../src/config.js';
 
 const tables = { preset: BUNDLES, style: STYLES, music: MUSIC, motion: MOTION, transition: TRANSITIONS, textFx: TEXT_FX };
 
 for (const [name, t] of Object.entries(TEMPLATES)) {
   test(`template "${name}" is complete and resolves`, () => {
     assert.ok(['store', 'product', 'media'].includes(t.mode), 'mode');
-    assert.ok(!t.format || ['landscape', 'reels'].includes(t.format), 'format');
+    assert.ok(!t.format || FORMATS[t.format], 'format');
     for (const [k, table] of Object.entries(tables)) if (t[k] != null) assert.ok(table[t[k]], `${k} "${t[k]}" does not exist`);
     for (const lang of ['uk', 'en']) {
       const c = t.copy[lang];

@@ -76,3 +76,19 @@ test('media mode builds a montage schedule and an end card', () => {
   assert.equal(T.m.start, 0);
   assert.equal(LAYOUT.compact, true);
 });
+
+test('feed formats (4:5, 1:1) keep pins, browser, plate and score card inside the frame', () => {
+  for (const format of ['portrait', 'square']) {
+    const { T } = configure(config({ format }), [flowSite]);
+    assert.equal(LAYOUT.feed, true, format);
+    assert.equal(LAYOUT.compact, true, format);
+    const b = LAYOUT.browser;
+    assert.ok(b.top >= 0 && b.top + b.h <= HEIGHT, `${format}: browser ${b.top}…${b.top + b.h} of ${HEIGHT}`);
+    for (const p of LAYOUT.pins) assert.ok(p.y >= 0 && p.y + 80 <= b.top + 40 && p.ty > b.top && p.ty < b.top + b.h, `${format}: pin ${p.key} sits above the browser and points into it`);
+    assert.ok(LAYOUT.psi.y + 260 <= HEIGHT, `${format}: score card fits`);
+    assert.ok(LAYOUT.plate.y >= 0 && LAYOUT.plate.scale < 0.96, `${format}: assembly plate shrinks`);
+    assert.ok(T.s3.lockup[0] > T.s3.start);
+  }
+  configure(config({ format: 'reels' }), [flowSite]);
+  assert.equal(LAYOUT.feed, false);
+});

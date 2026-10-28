@@ -37,17 +37,20 @@ export function buildLayout(format) {
   const W = format.width;
   const H = format.height;
   const compact = W < 1600;
+  // feed posts (4:5, 1:1): narrow like a reel but short — pins go in a band
+  // above the browser, the score card overlaps its lower half
+  const feed = compact && H < 1600;
   const bScale = compact ? (W - 80) / 1480 : 1;
   const browser = {
     cx: W / 2,
-    cy: compact ? (H > 1400 ? 860 : 560) : 540,
+    cy: compact ? (feed ? H / 2 + (H - 1080) * 0.22 : 860) : 540,
     scale: bScale,
     w: 1480 * bScale,
     h: 880 * bScale,
   };
   browser.top = browser.cy - 440 * bScale;
   browser.pageTop = browser.top + 52 * bScale;
-  const plateScale = compact ? 0.96 : 1;
+  const plateScale = compact ? (feed ? 0.62 + (H - 1080) * 0.0006 : 0.96) : 1;
   const plate = {
     w: 960,
     h: 930,
@@ -55,7 +58,14 @@ export function buildLayout(format) {
     x: (W - 960) / 2,
     y: (H - 930 * plateScale) / 2,
   };
-  const pins = compact
+  const bTop = browser.cy - 440 * bScale;
+  const pins = feed
+    ? [
+        { key: 'designSystem', x: 40, y: Math.max(24, bTop - 220), tx: W * 0.52, ty: bTop + 137 },
+        { key: 'pageLoad', x: 40, y: Math.max(120, bTop - 120), tx: W * 0.32, ty: bTop + 277 },
+        { key: 'mobile', x: W - 40 - 330, y: Math.max(24, bTop - 220), tx: W * 0.72, ty: bTop + 217 },
+      ]
+    : compact
     ? [
         { key: 'designSystem', x: 40, y: 110, tx: W * 0.52, ty: 700 },
         { key: 'pageLoad', x: 40, y: 280, tx: W * 0.32, ty: 840 },
@@ -90,7 +100,8 @@ export function buildLayout(format) {
     // browser pose used when scene 3 takes over from scene 2
     restScale: compact ? 0.99 : 0.79,
     cardWidth: compact ? 920 : 1220,
-    psi: compact ? { x: (W - 960) / 2, y: 1180, w: 960 } : null,
+    psi: compact ? { x: (W - 960) / 2, y: feed ? browser.cy + 20 : 1180, w: 960 } : null,
+    feed,
   };
 }
 

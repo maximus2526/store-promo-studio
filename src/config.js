@@ -18,10 +18,14 @@ const COPY = {
 };
 
 // Output sizes. `reels` is the vertical 9:16 cut used by Reels, TikTok,
-// Shorts and Stories; `landscape` is the original 16:9 master.
+// Shorts and Stories; `landscape` is the original 16:9 master; `portrait`
+// (4:5) and `square` (1:1) are feed posts.
 export const FORMATS = {
   landscape: { name: 'landscape', width: 1920, height: 1080, ratio: '16:9' },
   reels: { name: 'reels', width: 1080, height: 1920, ratio: '9:16' },
+  // feed cuts for Instagram / Facebook / LinkedIn posts and feed ads
+  portrait: { name: 'portrait', width: 1080, height: 1350, ratio: '4:5' },
+  square: { name: 'square', width: 1080, height: 1080, ratio: '1:1' },
 };
 
 export function resolveFormat(value) {
@@ -42,7 +46,7 @@ export function resolveFormat(value) {
     }
     return { ...preset, name: value.name || preset.name };
   }
-  throw new Error('config: "format" must be "landscape", "reels" or { width, height }');
+  throw new Error(`config: "format" must be ${Object.keys(FORMATS).map((f) => `"${f}"`).join(', ')} or { width, height }`);
 }
 
 export const SOCIAL_DEFAULTS = {

@@ -666,7 +666,7 @@ async function presets() {
       console.log(`  ✓ ${name}`);
     }
     const file = path.join(dir, `${o.grid}.png`);
-    const w = WIDTH > HEIGHT ? 640 : 270;
+    const w = WIDTH > HEIGHT ? 640 : WIDTH === HEIGHT ? 420 : 300;
     const list = path.join(dir, `${o.grid}.txt`);
     await writeFile(list, shots.map((f) => `file '${f}'`).join('\n'));
     await run(['-f', 'concat', '-safe', '0', '-i', list, '-vf', `scale=${w}:-1,tile=${times.length}x${sheet.names.length}:padding=6:color=black`, '-frames:v', '1', file]).done;
@@ -723,7 +723,7 @@ async function variants() {
     const sheet = path.join(ROOT, 'out', 'variants', `${base}.png`);
     const list = path.join(dir, 'list.txt');
     await writeFile(list, shots.map((f) => `file '${f}'`).join('\n'));
-    await run(['-f', 'concat', '-safe', '0', '-i', list, '-vf', `scale=${WIDTH > HEIGHT ? 640 : 270}:-1,tile=${times.length}x${plan.length}:padding=6:color=black`, '-frames:v', '1', sheet]).done;
+    await run(['-f', 'concat', '-safe', '0', '-i', list, '-vf', `scale=${WIDTH > HEIGHT ? 640 : WIDTH === HEIGHT ? 420 : 300}:-1,tile=${times.length}x${plan.length}:padding=6:color=black`, '-frames:v', '1', sheet]).done;
     console.log(`✓ ${rel(sheet)} — rows: ${looks.join(', ')}`);
   }
   console.log(`\nRender one:  node cli.js all ${plan[0].name}`);
@@ -748,7 +748,7 @@ async function exportCommand() {
   for (const kind of kinds.length ? kinds : Object.keys(EXPORTS)) {
     const output = path.join(dir, `${path.basename(input, '.mp4')}.${EXPORTS[kind].ext}`);
     // GIFs get big fast: default to a phone-friendly width
-    const width = num('width', kind === 'gif' ? (WIDTH > HEIGHT ? 640 : 360) : undefined, { min: 16, int: true });
+    const width = num('width', kind === 'gif' ? (WIDTH > HEIGHT ? 640 : WIDTH === HEIGHT ? 540 : 432) : undefined, { min: 16, int: true });
     const started = Date.now();
     await run(exportArgs(kind, { input, output, width, fps: num('fps', 15, { min: 1 }), from, to, at })).done;
     const { size } = await stat(output);
@@ -774,7 +774,7 @@ async function generate() {
     return;
   }
   const outDir = path.join(WORK, 'gen');
-  const aspect = o.aspect || (P.config.format?.height > P.config.format?.width ? '9:16' : '16:9');
+  const aspect = o.aspect || P.config.format?.ratio || '16:9';
   const fromFlags = o.prompt || o.provider;
   const jobs = fromFlags
     ? [{ provider: o.provider, kind: o.kind || 'image', prompt: o.prompt, negative: o.negative, count: o.count, aspect, image: o.image && path.resolve(o.image), imageUrl: o['image-url'], duration: o.duration && num('duration', 5, { min: 1 }), model: o.model, workflow: o.workflow && path.resolve(o.workflow), endpoint: o.endpoint, seed: o.seed && num('seed', 0, { int: true }), fps: o.fps && num('fps', 16, { min: 1, int: true }) }]

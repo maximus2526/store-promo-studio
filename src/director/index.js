@@ -15,13 +15,14 @@ import { BUNDLES, STYLES, MUSIC, MOTION, TRANSITIONS, TEXT_FX } from '../presets
 import { TEMPLATES, listTemplates, fill } from '../templates/index.js';
 import { deriveProjectCopy } from '../site-data.js';
 import { redact } from '../generate/util.js';
+import { FORMATS as FORMAT_SIZES } from '../config.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const DEFAULT_MODELS = {
   anthropic: 'claude-opus-5-5',
   openai: 'gpt-4.1-mini', // cloud default; local servers use LLM_MODEL or their first loaded model
 };
-const FORMATS = ['landscape', 'reels'];
+const FORMATS = Object.keys(FORMAT_SIZES); // landscape, reels, portrait (4:5), square
 const LIMITS = { feature: 28, kicker: 40, line: 30, title: 34, tagline: 90, reply: 120, todo: 34, caption: 240, pinTitle: 32, pinText: 52, pinValue: 8, rationale: 600 };
 
 // ── credentials ──────────────────────────────────────────────────────────

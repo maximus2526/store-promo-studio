@@ -45,7 +45,21 @@ export function build(stage, site) {
     gallery: { x: 130, y: 940, w: 740, h: 108 },
     copy: { x: 960, y: 180, w: 840 },
   };
-  const pos = compact ? compactPose : widePose;
+  // feed posts: a square puts photo and copy side by side, 4:5 stacks a
+  // shorter photo over the copy
+  const H = LAYOUT.height;
+  const feedPose = H <= 1100
+    ? {
+        media: { x: 30, y: 130, w: 520, h: 640 },
+        gallery: { x: 40, y: 800, w: 500, h: 92 },
+        copy: { x: 580, y: 250, w: 460 },
+      }
+    : {
+        media: { x: 90, y: 70, w: 900, h: 640 },
+        gallery: { x: 100, y: 726, w: 880, h: 96 },
+        copy: { x: 80, y: 852, w: 920 },
+      };
+  const pos = LAYOUT.feed ? feedPose : compact ? compactPose : widePose;
 
   const root = el('div', 'scene sp', null, stage);
   el('div', 'sp-bg', '<i class="shot"></i><i class="l1"></i><i class="l2"></i><i class="grid"></i>', root).querySelector('.shot').style.backgroundImage = `url(${heroImg})`;
@@ -90,7 +104,7 @@ export function build(stage, site) {
   // ~60 characters and hard-clamp to three lines with an ellipsis.
   const titleLength = [...String(title)].length;
   const titleScale = titleLength > 90 ? 0.78 : titleLength > 60 ? 0.88 : 1;
-  const titleSize = Math.round((compact ? 56 : 64) * titleScale);
+  const titleSize = Math.round((LAYOUT.feed && LAYOUT.height <= 1100 ? 44 : compact ? 56 : 64) * titleScale);
   css(titleBox, { fontSize: `${titleSize}px`, maxHeight: '3.15em' });
   css(titleEl, {
     display: '-webkit-box',

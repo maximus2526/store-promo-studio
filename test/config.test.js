@@ -59,5 +59,7 @@ test('only the preset canvases are accepted as custom sizes', async () => {
   const { resolveFormat } = await import('../src/config.js');
   assert.equal(resolveFormat({ width: 1080, height: 1920 }).name, 'reels');
   assert.throws(() => resolveFormat({ width: 1280, height: 720 }), /not supported/);
-  assert.throws(() => resolveFormat('square'), /unknown format/);
+  assert.equal(resolveFormat('square').height, 1080);
+  assert.equal(resolveFormat({ width: 1080, height: 1350 }).name, 'portrait');
+  assert.throws(() => resolveFormat('cinema'), /unknown format/);
 });

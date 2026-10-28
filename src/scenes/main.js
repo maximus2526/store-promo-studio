@@ -43,6 +43,9 @@ function setupStage() {
   document.body.style.height = `${HEIGHT}px`;
   stage.classList.toggle('compact', timeline.LAYOUT.compact);
   stage.classList.toggle('tall', HEIGHT > WIDTH);
+  // 4:5 / 1:1 feed posts: narrow like a reel, but without its height
+  stage.classList.toggle('feed', !!timeline.LAYOUT.feed);
+  stage.classList.toggle('square', !!timeline.LAYOUT.feed && HEIGHT <= WIDTH);
   // style preset → CSS custom properties + background treatment
   const st = timeline.PRESETS.style;
   for (const [k, v] of Object.entries(styleVars(st))) stage.style.setProperty(k, v);
