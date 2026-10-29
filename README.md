@@ -82,6 +82,31 @@ Set `"format"` in the project or pass `--format square` to `stills`, `video`, `a
 
 **Media mode** accepts a folder (or a list of files) of images and videos plus optional music. Images are normalised to at most 2560 px on the long side; clips are trimmed to 8 s, normalised to 30 fps and transcoded to **VP9/WebM** because Playwright's Chromium has no H.264 decoder. The final video is still H.264. Import writes `work/<name>/media/manifest.json` and creates `projects/<name>.json`, so you can edit the title, subtitle, CTA and URL before rendering.
 
+### Reels toolkit
+
+Reel templates for store and product projects switch it on by default; for any project set `"reels"` in the config or pass flags:
+
+```bash
+node cli.js video my-reels --hook "Watch to the end" --handle @my.brand --cta "Link in bio" --price "$49"
+node cli.js stills my-reels --safe --t 1,8     # draws the areas the Reels/TikTok UI covers
+```
+
+```json
+"reels": { "progress": "top", "hook": { "text": "Watch to the end", "until": 1.8 },
+           "handle": "@my.brand", "cta": { "text": "Link in bio", "style": "pill", "at": 12 } }
+```
+
+| Key | What it does |
+|---|---|
+| `progress` | `top` · `bottom` · `segments` (Stories-style) · `false` |
+| `hook` | Big line over the first seconds, animated with the style's text animation |
+| `handle` | Creator chip, top right inside the safe area |
+| `cta` | Sticker that pops in near the end: style `pill` · `arrow` · `bag`; `true` = "Link in bio" in the project language |
+| `price` | Price sticker (`"$49"` or `{ "text": "$49", "old": "$79", "at": 6 }`), pops in at 40 % of the video by default |
+| `safe` | Safe-area guides for review (never ship with it on) |
+
+Everything stays outside the 9:16 danger zones (250 px top, 420 px bottom, 150 px right). Try it on any project without editing it: `?reels=1&safe=1` on the scene URL.
+
 ### Voiceover reels (media mode)
 
 A media project can be cut to a voiceover instead of the beat:

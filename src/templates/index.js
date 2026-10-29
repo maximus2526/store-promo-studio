@@ -413,6 +413,8 @@ export function applyTemplate(raw) {
   const c = tpl.copy[lang] || tpl.copy.en;
   const out = { ...raw };
   for (const k of ['mode', 'format', 'preset', 'style', 'music', 'motion', 'transition', 'textFx']) if (out[k] == null && tpl[k] != null) out[k] = tpl[k];
+  // store / product reels come with the toolkit (media reels draw their own progress and end card)
+  if (out.reels == null && tpl.format === 'reels' && tpl.mode !== 'media') out.reels = { progress: 'top', cta: true };
   out.prompt ||= raw.media?.title || c.prompt;
   out.headline = { kicker: raw.headline?.kicker, ...(raw.headline || {}), lines: raw.headline?.lines || c.headline };
   out.lockup = { ...(raw.lockup || {}), tagline: raw.lockup?.tagline || raw.media?.subtitle || c.tagline };

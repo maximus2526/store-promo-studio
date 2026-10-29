@@ -63,3 +63,32 @@ test('only the preset canvases are accepted as custom sizes', async () => {
   assert.equal(resolveFormat({ width: 1080, height: 1350 }).name, 'portrait');
   assert.throws(() => resolveFormat('cinema'), /unknown format/);
 });
+
+test('reels toolkit: shorthand, normalisation and validation', async () => {
+  const { resolveReels, safeZones, FORMATS } = await import('../src/config.js');
+  assert.equal(resolveReels(undefined), null);
+  assert.equal(resolveReels(false), null);
+  const r = resolveReels(true, 'uk');
+  assert.equal(r.progress, 'top');
+  assert.equal(r.cta, null);
+  const full = resolveReels({ handle: '@@shop', hook: 'Watch', cta: true, progress: false }, 'uk');
+  assert.equal(full.handle, '@shop');
+  assert.equal(full.progress, null);
+  assert.deepEqual(full.hook, { until: 1.8, text: 'Watch' });
+  assert.equal(full.cta.text, 'Посилання в профілі');
+  assert.deepEqual(resolveReels({ price: '$49' }).price, { text: '$49' });
+  assert.throws(() => resolveReels({ price: { old: '$9' } }), /reels.price/);
+  assert.throws(() => resolveReels({ progress: 'left' }), /reels.progress/);
+  assert.throws(() => resolveReels({ cta: { text: 'x', style: 'blob' } }), /reels.cta.style/);
+  assert.ok(safeZones(FORMATS.reels).bottom > safeZones(FORMATS.landscape).bottom * 3);
+  assert.equal(resolveConfig({ prompt: 'x', sites: [{ url: 'https://a.com' }], reels: { cta: 'Buy' } }).reels.cta.text, 'Buy');
+});
+
+test('store and product reel templates ship with the reels toolkit, media ones do not', () => {
+  const store = resolveConfig({ template: 'flash-sale', sites: [{ url: 'https://a.com' }] });
+  assert.equal(store.reels?.progress, 'top');
+  assert.ok(store.reels.cta);
+  const media = resolveConfig({ template: 'media-lifestyle', media: { title: 'Cafe' } });
+  assert.equal(media.reels, null);
+  assert.equal(resolveConfig({ template: 'flash-sale', sites: [{ url: 'https://a.com' }], reels: false }).reels, null);
+});

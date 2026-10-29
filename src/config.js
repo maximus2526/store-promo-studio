@@ -49,6 +49,35 @@ export function resolveFormat(value) {
   throw new Error(`config: "format" must be ${Object.keys(FORMATS).map((f) => `"${f}"`).join(', ')} or { width, height }`);
 }
 
+// Safe areas for vertical video: the platform UI (username, caption, buttons)
+// covers the top, the bottom and the right edge of a 9:16 reel. Other formats
+// only keep a small margin.
+export function safeZones(format) {
+  const tall = format.height / format.width > 1.5;
+  return tall ? { top: 250, bottom: 420, side: 64, right: 150 } : { top: 60, bottom: 80, side: 60, right: 60 };
+}
+
+const REELS_CTA = { uk: 'Посилання в профілі', en: 'Link in bio' };
+
+// reels: true | { progress, hook, handle, cta, safe } → one normalised shape
+// (or null when the project has no reels toolkit)
+export function resolveReels(value, lang = 'en') {
+  if (!value) return null;
+  const v = value === true ? {} : value;
+  if (typeof v !== 'object') throw new Error('config: "reels" must be true or an object');
+  const progress = v.progress === undefined ? 'top' : v.progress;
+  if (progress && !['top', 'bottom', 'segments'].includes(progress)) throw new Error(`config: reels.progress "${progress}" (use top | bottom | segments | false)`);
+  const obj = (x, def) => (x ? { ...def, ...(typeof x === 'string' ? { text: x } : x) } : null);
+  const hook = obj(v.hook, { until: 1.8 });
+  const cta = obj(v.cta === true ? REELS_CTA[lang] || REELS_CTA.en : v.cta, { style: 'pill', for: 2.4 });
+  if (cta && !['pill', 'arrow', 'bag'].includes(cta.style)) throw new Error(`config: reels.cta.style "${cta.style}" (use pill | arrow | bag)`);
+  const handle = v.handle ? `@${String(v.handle).replace(/^@+/, '').trim()}` : null;
+  // price sticker: "$49" or { text, old, at }
+  const price = obj(v.price, {});
+  if (price && !price.text) throw new Error('config: reels.price needs a text');
+  return { progress: progress || null, hook, handle, cta, price, safe: !!v.safe };
+}
+
 export const SOCIAL_DEFAULTS = {
   enabled: true,
   caption: null,
@@ -187,6 +216,7 @@ export function resolveConfig(raw) {
   const lang = raw.language || (isUk(prompt) ? 'uk' : 'en');
   const copy = COPY[lang] || COPY.en;
   cfg.language = lang;
+  cfg.reels = resolveReels(raw.reels, lang);
   cfg.terminal = {
     ...cfg.terminal,
     cwd: raw.terminal?.cwd || `~/stores/${cfg.name}`,

@@ -5,6 +5,7 @@
 //   ?preset= ?style= ?music= ?motion= ?transition= ?textFx=   try another look without editing the project
 import { WIDTH, HEIGHT, configure } from '../timeline.js';
 import { styleVars, fontsFor } from '../presets/index.js';
+import { resolveReels, resolveFormat } from '../config.js';
 import * as timeline from '../timeline.js';
 import * as scene1 from './scene1.js';
 import * as scene2 from './scene2.js';
@@ -12,6 +13,7 @@ import * as scene3 from './scene3.js';
 import * as product from './product.js';
 import * as media from './media.js';
 import * as overlay from './overlay.js';
+import * as reels from './reels.js';
 
 const stage = document.getElementById('stage');
 const params = new URLSearchParams(location.search);
@@ -77,6 +79,12 @@ async function loadFonts() {
 // look overrides from the URL (used by `node cli.js presets --preview`)
 function applyOverrides(config) {
   for (const k of ['preset', 'style', 'music', 'motion', 'transition', 'textFx']) if (params.get(k)) config[k] = params.get(k);
+  if (params.get('format')) config.format = resolveFormat(params.get('format'));
+  // ?reels=1 (demo toolkit) or ?reels={json}: try the reels overlays; ?safe=1 draws the safe zones
+  if (params.get('reels')) {
+    const v = params.get('reels');
+    config.reels = resolveReels(v === '1' ? { handle: 'brand', hook: 'Дивись до кінця', cta: true, progress: 'top' } : JSON.parse(v), config.language);
+  }
   // ?bg=hex keeps the style and swaps only its background treatment
   if (params.get('bg')) {
     const st = config.style;
@@ -145,7 +153,7 @@ async function loadProject() {
 
 window.__ready = Promise.all([document.fonts.ready, loadProject()]).then(async ([, site]) => {
   const mode = timeline.CONFIG.mode;
-  const only = mode === 'media' ? [media, overlay] : mode === 'product' ? [scene1, product, overlay] : [scene1, scene2, scene3, overlay];
+  const only = mode === 'media' ? [media, overlay, reels] : mode === 'product' ? [scene1, product, overlay, reels] : [scene1, scene2, scene3, overlay, reels];
   const layers = only.map((s) => s.build(stage, site));
   // Scenes with real video need to await seeking before the frame is grabbed.
   window.__seek = async (t) => {

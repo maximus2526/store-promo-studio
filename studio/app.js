@@ -299,6 +299,7 @@ function brandKitHtml(bk, p) {
 function previewUrl(p, look = {}) {
   const q = new URLSearchParams({ project: p.name, play: '' });
   for (const [k, v] of Object.entries(look)) if (v && typeof v === 'string') q.set(k, v);
+  if (look.reels) q.set('reels', JSON.stringify(look.reels));
   return `/src/scenes/index.html?${q}`;
 }
 
@@ -306,6 +307,9 @@ async function tabLook(el, p, C, reload) {
   const raw = p.raw;
   const draft = { template: raw.template || '', preset: raw.preset || '', style: typeof raw.style === 'string' ? raw.style : '', music: typeof raw.music === 'string' ? raw.music : '', motion: typeof raw.motion === 'string' ? raw.motion : '', transition: raw.transition || '', textFx: raw.textFx || '', quality: typeof raw.quality === 'string' ? raw.quality : '' };
   const touched = new Set();
+  const rr = raw.reels && typeof raw.reels === 'object' ? raw.reels : {};
+  const txt = (x) => (typeof x === 'string' ? x : x?.text || '');
+  draft.rl = { progress: rr.progress === false ? 'off' : rr.progress || '', hook: txt(rr.hook), handle: rr.handle || '', cta: txt(rr.cta), price: txt(rr.price), style: rr.cta?.style || 'pill' };
   const canPreview = p.prepared && (p.captured || p.mode === 'media');
   el.innerHTML = `<div class="split">
     <div><div class="preview ${esc(p.format)}">${canPreview ? `<iframe id="pv" src="${previewUrl(p, draft)}"></iframe>` : p.captured || p.mode === 'media' ? '<div class="empty">Прев’ю ще не підготовлене<br><br><button class="btn" id="pv-prep">Підготувати прев’ю</button></div>' : '<div class="empty">Прев’ю з’явиться після захоплення сайту</div>'}</div>
@@ -321,11 +325,33 @@ async function tabLook(el, p, C, reload) {
         <div class="card"><h3>Рух</h3><div id="pk-motion">${picker(Object.entries(C.motion), draft.motion)}</div></div></div>
       <div class="grid g2"><div class="card"><h3>Переходи</h3><div id="pk-transition">${picker(Object.entries(C.transitions), draft.transition)}</div></div>
         <div class="card"><h3>Анімація тексту</h3><div id="pk-textFx">${picker(Object.entries(C.textFx), draft.textFx)}</div></div></div>
+      <div class="card"><h3>Reels: накладки</h3><div class="grid g2">
+        <label class="f"><span>Прогрес</span><select id="rl-progress">${[['', 'за шаблоном'], ['top', 'зверху'], ['bottom', 'знизу'], ['segments', 'сегменти'], ['off', 'вимк.']].map(([v, l]) => `<option value="${v}" ${v === draft.rl.progress ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="f"><span>Стікер CTA</span><select id="rl-style">${['pill', 'arrow', 'bag'].map((v) => `<option ${v === draft.rl.style ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label class="f"><span>Хук (перші секунди)</span><input id="rl-hook" value="${esc(draft.rl.hook)}"></label>
+        <label class="f"><span>@handle</span><input id="rl-handle" value="${esc(draft.rl.handle)}"></label>
+        <label class="f"><span>Цінник-стікер</span><input id="rl-price" value="${esc(draft.rl.price)}" placeholder="$49"></label>
+        <label class="f"><span>Текст CTA</span><input id="rl-cta" value="${esc(draft.rl.cta)}" placeholder="Link in bio"></label></div>
+        <div class="row"><label><input type="checkbox" id="rl-safe"> безпечні зони (лише прев’ю)</label><button class="btn small" id="rl-save">Зберегти накладки</button></div></div>
       <div class="card"><h3>Якість рендеру</h3><div id="pk-quality">${picker(Object.entries(C.quality), draft.quality)}</div></div>
     </div>`;
   el.querySelector('#pv-prep')?.addEventListener('click', guard(async () => watchDone((await runJob(p.name, 'prepare')).id, reload)));
   const pv = el.querySelector('#pv');
-  const refresh = () => pv && (pv.src = previewUrl(p, draft));
+  const rlOf = () => {
+    const g = (id) => el.querySelector(`#rl-${id}`).value.trim();
+    const pr = g('progress');
+    return { progress: pr === 'off' ? false : pr || 'top', hook: g('hook') || null, handle: g('handle') || null, cta: g('cta') ? { text: g('cta'), style: g('style') } : null, price: g('price') || null, safe: el.querySelector('#rl-safe').checked };
+  };
+  const refresh = () => pv && (pv.src = previewUrl(p, { ...draft, reels: rlTouched ? rlOf() : null }));
+  let rlTouched = false;
+  el.querySelectorAll('[id^=rl-]').forEach((n) => n.addEventListener('change', () => { if (n.id !== 'rl-save') { rlTouched = true; refresh(); } }));
+  el.querySelector('#rl-save').onclick = guard(async () => {
+    const r = rlOf();
+    const off = !r.hook && !r.handle && !r.cta && !r.price && r.progress === false;
+    await api('POST', `/projects/${p.name}/patch`, { patch: { reels: off ? false : { progress: r.progress, hook: r.hook, handle: r.handle, cta: r.cta, price: r.price } } });
+    toast('Накладки збережено');
+    if (p.captured || p.mode === 'media') runJob(p.name, 'prepare');
+  });
   for (const k of ['preset', 'style', 'music', 'motion', 'transition', 'textFx', 'quality']) bindPicker(el.querySelector(`#pk-${k}`), (v) => {
     draft[k] = v;
     touched.add(k);

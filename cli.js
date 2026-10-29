@@ -26,7 +26,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { FPS, WIDTH, HEIGHT, configure } from './src/timeline.js';
 import * as timeline from './src/timeline.js';
-import { DEFAULTS, resolveConfig, resolveFormat, configFromPrompt } from './src/config.js';
+import { DEFAULTS, resolveConfig, resolveFormat, resolveReels, configFromPrompt } from './src/config.js';
 import { deriveProjectCopy } from './src/site-data.js';
 import { renderVideo, renderStills } from './src/render/video.js';
 import { synthesize, toWav } from './src/audio/synth.js';
@@ -101,6 +101,10 @@ const { positionals, values: o } = parseArgs({
     list: { type: 'boolean', default: false },
     blur: { type: 'string' },
     format: { type: 'string' },
+    hook: { type: 'string' },
+    price: { type: 'string' },
+    handle: { type: 'string' },
+    safe: { type: 'boolean', default: false },
     t: { type: 'string', default: '1,3.5,5,7.5,9.5,11,13,15' },
     port: { type: 'string', default: '5178' },
     window: { type: 'boolean', default: true },
@@ -190,6 +194,11 @@ async function loadProject() {
   const raw = JSON.parse(await readFile(file, 'utf8'));
   const config = resolveConfig(raw);
   if (o.format) config.format = resolveFormat(o.format);
+  // reels toolkit from the command line (--hook, --handle, --cta, --price, --safe); any of them switches it on
+  if (o.hook || o.handle || o.cta || o.price || o.safe) {
+    const cur = config.reels || { progress: 'top' };
+    config.reels = resolveReels({ ...cur, ...(o.hook && { hook: o.hook }), ...(o.handle && { handle: o.handle }), ...(o.cta && { cta: o.cta }), ...(o.price && { price: o.price }), ...(o.safe && { safe: true }) }, config.language);
+  }
   const work = path.join(ROOT, 'work', config.name);
   await mkdir(work, { recursive: true });
   return { file, raw, config, work };
