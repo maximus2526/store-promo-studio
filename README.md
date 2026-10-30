@@ -262,6 +262,8 @@ node cli.js export my-store                     # out/export/my-store.gif / .web
 | `fal` | image + video | `FAL_KEY` | `fal-ai/flux/schnell`, Kling 2.1 text/image-to-video |
 | `runway` | image + video | `RUNWAYML_API_SECRET` | `gen4_image`, `gen4_turbo` (image→video, needs `--image`) |
 | `luma` | image + video | `LUMAAI_API_KEY` | `photon-1`, `ray-2` (`--image-url` for a public keyframe) |
+| `kenburns` (offline) | video | none, needs ffmpeg | animates a still with a camera move (`--image` + `--move`), no model, no cost |
+| `auto` (default) | image + video | — | the first ready provider: cloud with a key, then your configured local server, then `kenburns` for a still |
 
 ```bash
 node cli.js generate --list                       # providers and which keys are set
@@ -271,6 +273,23 @@ node cli.js generate my-store --provider comfyui --workflow examples/comfyui/sdx
 ```
 
 Options: `--kind image|video`, `--prompt`, `--negative`, `--count` (images ≤ 8, videos ≤ 2), `--aspect 16:9|9:16|1:1`, `--image file` (image→image / image→video), `--duration` (s), `--fps` (local video workflows: 16 for Wan 14B, 24 for Wan 5B / LTX), `--model`, `--workflow`, `--endpoint`, `--seed`, `--import`.
+
+Universal extras:
+
+```bash
+# one idea per line (or "a | b | c"), every result cropped to the reel format, one provider failing falls back to the next
+node cli.js generate my-store --prompts ideas.txt --look product-photo --fit reels --fallback fal,replicate
+# animate a generated picture offline with a camera move
+node cli.js generate my-store --provider kenburns --image work/my-store/gen/<file>.png --move orbit --duration 4 --fit reels
+```
+
+- `--look` (images): product-photo · studio-white · lifestyle · flat-lay · macro · cinematic · ugc-phone · luxury · neon · pastel · outdoor · ad-banner. Adds style words to the prompt and sensible negatives.
+- `--move` (video / kenburns): push-in · pull-out · pan-left · pan-right · tilt-up · orbit · handheld · timelapse · slow-motion · static.
+- `--fit reels|portrait|square|landscape` cover-crops the result to a project format (aspect follows it unless `--aspect` is given); originals go to `gen/raw/`.
+- `--provider auto`, `--fallback a,b`, and automatic retries with backoff (`--retries`, default 2) for rate limits, 5xx and timeouts. Permanent errors (bad key) fail fast.
+- `--auto [n]` writes the shot list for you: hero, lifestyle, macro detail, flat lay, white studio, cinematic, UGC, ad banner (n ≤ 8) for the product / site / brand of the project. `--auto --kind video` then animates the stills generated so far, each with a different camera move.
+- `--dry` prints every job, its final prompt and the provider chain without calling anything; `--history` lists what the project has generated.
+- The Studio «Assets» tab has the same fields: provider auto, photo look, camera move, crop to format, several prompts at once.
 
 Keys come from environment variables or `providers.local.json` (git-ignored; template in `providers.local.example.json`). A project can also list jobs to run with a plain `node cli.js generate <project>`:
 

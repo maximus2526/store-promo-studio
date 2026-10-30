@@ -14,6 +14,7 @@ import { resolveConfig, configFromPrompt, slug, FORMATS } from '../config.js';
 import { resolvePresets, catalog, STYLES, BUNDLES, MUSIC, MOTION, TRANSITIONS, TEXT_FX, QUALITY, BACKGROUNDS } from '../presets/index.js';
 import { listTemplates } from '../templates/index.js';
 import { providerStatus, loadGenCredentials } from '../generate/index.js';
+import { LOOKS, MOVES } from '../generate/prompts.js';
 import { PLATFORM_SPECS } from '../social/plan.js';
 import { createQueue } from './jobs.js';
 import { createComfy, errText, listWorkflows, otherServices, systemInfo, localSettings, saveLocalSettings } from './services.js';
@@ -199,6 +200,8 @@ export async function startStudio({ root, port = 5180, open = true, log = consol
         motion: MOTION, transitions: TRANSITIONS, textFx: TEXT_FX, quality: QUALITY, backgrounds: BACKGROUNDS,
         templates: listTemplates(),
         generate: providerStatus(loadGenCredentials(root)),
+        looks: Object.fromEntries(Object.entries(LOOKS).map(([k, v]) => [k, v.label])),
+        moves: Object.fromEntries(Object.entries(MOVES).map(([k, v]) => [k, v.label])),
         director,
         platforms: PLATFORM_SPECS,
       });

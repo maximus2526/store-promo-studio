@@ -4,7 +4,11 @@
 // your own HTTP server (diffusers script, Ollama-style wrapper, …).
 // Untested against live servers: request shapes follow each project's API.
 import { readFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { call, poll, sizeFor, dataUri, download } from './util.js';
+import { kenburnsArgs, ffmpeg } from './fit.js';
 
 const trimUrl = (u) => String(u).replace(/\/+$/, '');
 
@@ -123,7 +127,25 @@ async function custom(job, creds) {
   return (json.files || []).map((f) => (f.url ? { url: f.url } : { b64: f.b64, ext: f.ext || (job.kind === 'video' ? 'mp4' : 'png') }));
 }
 
+// ── Ken Burns (offline): a still becomes a camera-move clip with ffmpeg ──────
+// No model, no key, no cost: the free fallback for "animate this picture".
+async function kenburns(job) {
+  if (!job.image) throw new Error('kenburns: pass --image <still> (it animates an existing picture)');
+  const dir = await mkdtemp(path.join(tmpdir(), 'sps-kb-'));
+  try {
+    const s = sizeFor(job.aspect, 1920 * 1080);
+    const out = path.join(dir, 'clip.mp4');
+    const area = s.width >= s.height ? [1920, 1080] : [1080, s.height > s.width * 1.5 ? 1920 : 1350];
+    const size = s.ratio === '1:1' ? [1080, 1080] : s.ratio === '9:16' ? [1080, 1920] : s.ratio === '4:5' ? [1080, 1350] : area;
+    await ffmpeg(kenburnsArgs({ input: job.image, output: out, width: size[0], height: size[1], seconds: job.duration || 5, move: job.move || 'push-in' }));
+    return [{ data: await readFile(out), ext: 'mp4' }];
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 export const LOCAL = {
+  kenburns: { label: 'Ken Burns (offline, ffmpeg): animates a still with a camera move', kinds: ['video'], env: [], local: true, run: kenburns, model: 'ffmpeg zoompan (use --move)' },
   comfyui: { label: 'ComfyUI (local, any workflow — FLUX, SDXL, Wan, LTX-Video…)', kinds: ['image', 'video'], env: ['COMFYUI_URL'], local: true, run: comfy, model: 'from your workflow' },
   a1111: { label: 'AUTOMATIC1111 / Forge WebUI (local, --api)', kinds: ['image'], env: ['A1111_URL'], local: true, run: a1111, model: 'current checkpoint (or --model)' },
   custom: { label: 'Custom HTTP endpoint (local or private server)', kinds: ['image', 'video'], env: ['GEN_ENDPOINT'], local: true, run: custom, model: 'whatever your server runs' },

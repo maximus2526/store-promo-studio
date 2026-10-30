@@ -26,7 +26,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { FPS, WIDTH, HEIGHT, configure } from './src/timeline.js';
 import * as timeline from './src/timeline.js';
-import { DEFAULTS, resolveConfig, resolveFormat, resolveReels, configFromPrompt } from './src/config.js';
+import { DEFAULTS, resolveConfig, resolveFormat, resolveReels, FORMATS, configFromPrompt } from './src/config.js';
 import { deriveProjectCopy } from './src/site-data.js';
 import { renderVideo, renderStills } from './src/render/video.js';
 import { synthesize, toWav } from './src/audio/synth.js';
@@ -38,7 +38,8 @@ import { captureSite } from './src/capture/site.js';
 import { startMonitor, listenWithFallback } from './src/render/monitor.js';
 import { resolvePresets, catalog, STYLES, pickVariants, bundleLook } from './src/presets/index.js';
 import { exportArgs, EXPORTS } from './src/render/export.js';
-import { PROVIDERS, providerStatus, loadGenCredentials, normaliseJob, runJob } from './src/generate/index.js';
+import { PROVIDERS, providerStatus, loadGenCredentials, normaliseJob, runJob, candidates } from './src/generate/index.js';
+import { LOOKS, MOVES, expandPrompts, shotList, autoMove, buildPrompt } from './src/generate/prompts.js';
 import { preflight } from './src/render/preflight.js';
 import { buildSocialKit, publishKit } from './src/social/index.js';
 import { importMedia } from './src/media/import.js';
@@ -61,6 +62,9 @@ const { positionals, values: o } = parseArgs({
     preset: { type: 'string' }, // x264 speed preset (default: from the quality preset)
     // looks — see `node cli.js presets`
     look: { type: 'string' },
+    auto: { type: 'string' },
+    dry: { type: 'boolean', default: false },
+    history: { type: 'boolean', default: false },
     style: { type: 'string' },
     genre: { type: 'string' },
     motion: { type: 'string' },
@@ -96,6 +100,12 @@ const { positionals, values: o } = parseArgs({
     workflow: { type: 'string' },
     endpoint: { type: 'string' },
     seed: { type: 'string' },
+    look: { type: 'string' },
+    move: { type: 'string' },
+    fit: { type: 'string' },
+    fallback: { type: 'string' },
+    retries: { type: 'string' },
+    prompts: { type: 'string' },
     fps: { type: 'string' },
     import: { type: 'boolean', default: false },
     list: { type: 'boolean', default: false },
@@ -776,6 +786,9 @@ async function generate() {
       console.log(`  ${p.ready ? '✓' : '·'} ${p.name.padEnd(10)} ${p.kinds.join('+').padEnd(11)} ${p.label}`);
       console.log(`    ${''.padEnd(10)} ${''.padEnd(11)} model: ${p.model} · ${p.note}`);
     }
+    console.log('\nLooks (--look, images):  ' + Object.keys(LOOKS).join(' · '));
+    console.log('Camera moves (--move, video / kenburns):  ' + Object.keys(MOVES).join(' · '));
+    console.log('\n--provider auto (default) picks the first ready one; --fallback a,b tries them if it fails; --fit reels|portrait|square|landscape crops results to a format.');
     console.log('\nKeys: environment variables or providers.local.json (git-ignored). Example:');
     console.log('  node cli.js generate my-store --provider openai --prompt "hero shot of …" --aspect 9:16 --count 2');
     console.log('  node cli.js generate my-store --provider runway --kind video --image work/my-store/gen/….png --prompt "slow push-in"');
@@ -783,12 +796,40 @@ async function generate() {
     return;
   }
   const outDir = path.join(WORK, 'gen');
-  const aspect = o.aspect || P.config.format?.ratio || '16:9';
-  const fromFlags = o.prompt || o.provider;
-  const jobs = fromFlags
-    ? [{ provider: o.provider, kind: o.kind || 'image', prompt: o.prompt, negative: o.negative, count: o.count, aspect, image: o.image && path.resolve(o.image), imageUrl: o['image-url'], duration: o.duration && num('duration', 5, { min: 1 }), model: o.model, workflow: o.workflow && path.resolve(o.workflow), endpoint: o.endpoint, seed: o.seed && num('seed', 0, { int: true }), fps: o.fps && num('fps', 16, { min: 1, int: true }) }]
+  if (o.history) {
+    const items = JSON.parse(await readFile(path.join(outDir, 'manifest.json'), 'utf8').catch(() => '{"items":[]}')).items;
+    if (!items.length) return console.log('Nothing generated yet.');
+    for (const it of items) console.log(`${it.at.slice(0, 16).replace('T', ' ')}  ${it.kind.padEnd(5)} ${it.provider.padEnd(9)} ${String(it.seconds).padStart(4)}s  ${it.file}${it.look ? `  [${it.look}]` : ''}${it.move ? `  [${it.move}]` : ''}\n    ${it.prompt.slice(0, 100)}`);
+    return console.log(`\n${items.length} file(s) in ${rel(outDir)}`);
+  }
+  const aspect = o.aspect || (o.fit && FORMATS[o.fit]?.ratio) || P.config.format?.ratio || '16:9';
+  const auto = o.auto !== undefined ? num('auto', 4, { min: 1, int: true }) : 0;
+  const site0 = auto ? (await readLayouts())?.[0] : null;
+  const subject = o.prompt || site0?.product?.title || site0?.title?.split(/\s[–|-]\s/)[0] || P.config.media?.title || P.config.lockup?.title || P.config.name;
+  const fromFlags = o.prompt || o.prompts || o.provider;
+  // --prompts file.txt (one idea per line) or "a | b | c" in --prompt → one job each
+  const prompts = o.prompts ? expandPrompts(await readFile(path.resolve(o.prompts), 'utf8')) : expandPrompts(o.prompt);
+  let autoJobs = null;
+  if (auto && (o.kind || 'image') === 'video') {
+    // every still generated so far (newest first) becomes a clip with a different camera move
+    const stills = JSON.parse(await readFile(path.join(outDir, 'manifest.json'), 'utf8').catch(() => '{"items":[]}')).items.filter((it) => it.kind === 'image').slice(-auto);
+    if (!stills.length) throw new Error('generate --auto --kind video: no stills yet — run `generate <project> --auto` for images first');
+    autoJobs = stills.map((it, i) => ({ provider: o.provider || 'kenburns', kind: 'video', prompt: it.prompt, image: path.join(outDir, it.file), move: o.move || autoMove(i), duration: o.duration && num('duration', 5, { min: 1 }), aspect, fit: o.fit, fallback: o.fallback, retries: o.retries }));
+  } else if (auto) {
+    autoJobs = shotList(subject, auto).map((shot) => ({ provider: o.provider, kind: 'image', ...shot, negative: o.negative, count: 1, aspect, model: o.model, seed: o.seed && num('seed', 0, { int: true }), fit: o.fit, fallback: o.fallback, retries: o.retries }));
+  }
+  const jobs = autoJobs ? autoJobs : fromFlags
+    ? (prompts.length ? prompts : [o.prompt]).map((prompt) => ({ provider: o.provider, kind: o.kind || (o.move && !o.look ? 'video' : 'image'), prompt, negative: o.negative, count: o.count, aspect, image: o.image && path.resolve(o.image), imageUrl: o['image-url'], duration: o.duration && num('duration', 5, { min: 1 }), model: o.model, workflow: o.workflow && path.resolve(o.workflow), endpoint: o.endpoint, seed: o.seed && num('seed', 0, { int: true }), fps: o.fps && num('fps', 16, { min: 1, int: true }), look: o.look, move: o.move, fit: o.fit, fallback: o.fallback, retries: o.retries }))
     : (P.config.generate || []).map((j) => ({ ...j, image: j.image && path.resolve(ROOT, j.image), workflow: j.workflow && path.resolve(ROOT, j.workflow) }));
   if (!jobs.length) throw new Error('Nothing to generate: pass --provider and --prompt, or add a "generate": [{ provider, kind, prompt }] list to the project');
+  if (o.dry) {
+    const creds = loadGenCredentials(ROOT);
+    for (const j of jobs.map((x) => normaliseJob(x, { aspect }))) {
+      const chain = [...(j.provider === 'auto' ? candidates(j, creds) : [j.provider]), ...(j.fallback || [])];
+      console.log(`${j.kind.padEnd(5)} ${j.aspect}${j.fit ? ` → ${j.fit}` : ''}  via ${chain.join(' → ') || 'NO READY PROVIDER'}\n    ${buildPrompt(j).prompt}`);
+    }
+    return console.log(`\n${jobs.length} job(s), nothing was generated (--dry).`);
+  }
   const made = [];
   for (const j of jobs) made.push(...(await runJob(normaliseJob(j, { aspect }), { outDir, root: ROOT })));
   console.log(`✓ ${made.length} file(s) → ${rel(outDir)}`);

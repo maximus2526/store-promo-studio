@@ -481,7 +481,10 @@ function tabAssets(el, p, C, reload) {
         <div class="grid g3"><label class="f"><span>Що</span><select id="g-kind"><option value="image">Фото</option><option value="video">Відео</option></select></label>
           <label class="f"><span>Провайдер</span><select id="g-prov"></select></label>
           <label class="f"><span>Пропорції</span><select id="g-aspect">${['16:9', '9:16', '4:5', '1:1'].map((a) => `<option ${a === ({ reels: '9:16', portrait: '4:5', square: '1:1' }[p.format] || '16:9') ? 'selected' : ''}>${a}</option>`).join('')}</select></label></div>
-        <label class="f"><span>Промпт</span><textarea id="g-prompt" placeholder="lifestyle photo of … on a wooden table, soft daylight"></textarea></label>
+        <label class="f"><span>Промпт (кілька ідей — кожна з нового рядка, буде окрема генерація)</span><textarea id="g-prompt" placeholder="lifestyle photo of … on a wooden table, soft daylight"></textarea></label>
+        <div class="grid g3"><label class="f" id="g-look-box"><span>Стиль фото</span><select id="g-look"><option value="">— без —</option>${Object.entries(C.looks || {}).map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('')}</select></label>
+          <label class="f" id="g-move-box"><span>Рух камери</span><select id="g-move"><option value="">— без —</option>${Object.entries(C.moves || {}).map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('')}</select></label>
+          <label class="f"><span>Обрізати під формат</span><select id="g-fit"><option value="">— як є —</option>${['reels', 'portrait', 'square', 'landscape'].map((f) => `<option ${f === p.format ? 'selected' : ''}>${f}</option>`).join('')}</select></label></div>
         <div class="grid g3"><label class="f"><span>Кількість</span><input type="number" id="g-count" value="2" min="1" max="8" /></label>
           <label class="f"><span>Модель</span><input type="text" id="g-model" placeholder="за замовчуванням" /></label>
           <label class="f"><span>Тривалість відео, с</span><input type="number" id="g-dur" value="5" min="1" max="10" /></label></div>
@@ -497,7 +500,11 @@ function tabAssets(el, p, C, reload) {
       <div class="card"><h2>Кадри</h2><div class="thumbs">${p.stills.slice(0, 12).map((s) => `<a href="/${esc(s.file)}" target="_blank"><img src="/${esc(s.file)}" loading="lazy" /></a>`).join('') || '<div class="hint">Кадрів ще немає</div>'}</div></div></div></div>`;
   const kind = el.querySelector('#g-kind');
   const prov = el.querySelector('#g-prov');
-  const fill = () => (prov.innerHTML = gen.filter((g) => g.kinds.includes(kind.value)).map((g) => `<option value="${esc(g.name)}">${esc(g.name)} — ${esc(g.label)}${g.ready ? '' : ' (немає ключа)'}</option>`).join(''));
+  const syncKind = () => {
+    el.querySelector('#g-look-box').hidden = kind.value !== 'image';
+    el.querySelector('#g-move-box').hidden = kind.value !== 'video';
+  };
+  const fill = () => (prov.innerHTML = `<option value="auto">auto — перший готовий провайдер</option>` + gen.filter((g) => g.kinds.includes(kind.value)).map((g) => `<option value="${esc(g.name)}">${esc(g.name)} — ${esc(g.label)}${g.ready ? '' : ' (немає ключа)'}</option>`).join(''));
   const wfSel = el.querySelector('#g-wf');
   let workflows = [];
   let stopLive = null;
@@ -508,13 +515,20 @@ function tabAssets(el, p, C, reload) {
     wfSel.innerHTML = '<option value="">— за замовчуванням з налаштувань —</option>' + workflows.filter((w) => w.api && w.kind === kind.value).map((w) => `<option value="${esc(w.file)}">${esc(w.name)} · ${w.nodes} вузлів</option>`).join('');
     if (on && !stopLive) stopLive = comfyLive(el.querySelector('#g-comfy'), { compact: true });
   };
-  kind.onchange = () => (fill(), syncComfy());
+  kind.onchange = () => (fill(), syncComfy(), syncKind());
   prov.onchange = syncComfy;
   fill();
   syncComfy();
+  syncKind();
   api('GET', '/comfy/workflows').then((w) => ((workflows = w), syncComfy())).catch(() => {});
   el.querySelector('#g-go').onclick = guard(async () => {
-    const args = ['--provider', prov.value, '--kind', kind.value, `--prompt=${el.querySelector('#g-prompt').value}`, '--aspect', el.querySelector('#g-aspect').value, '--count', el.querySelector('#g-count').value];
+    const args = ['--provider', prov.value, '--kind', kind.value, `--prompt=${el.querySelector('#g-prompt').value.split('\n').map((x) => x.trim()).filter(Boolean).join(' | ')}`, '--aspect', el.querySelector('#g-aspect').value, '--count', el.querySelector('#g-count').value];
+    const look = el.querySelector('#g-look').value;
+    if (look && kind.value === 'image') args.push('--look', look);
+    const move = el.querySelector('#g-move').value;
+    if (move && kind.value === 'video') args.push('--move', move);
+    const fit = el.querySelector('#g-fit').value;
+    if (fit) args.push('--fit', fit);
     const m = el.querySelector('#g-model').value;
     if (m) args.push('--model', m);
     if (kind.value === 'video') args.push('--duration', el.querySelector('#g-dur').value);
