@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { normaliseJob, candidates, isTransient, runJob, PROVIDERS } from '../src/generate/index.js';
 import { LOOKS, MOVES, buildPrompt, expandPrompts, shotList, autoMove } from '../src/generate/prompts.js';
-import { fitArgs, kenburnsArgs } from '../src/generate/fit.js';
+import { fitArgs, kenburnsArgs, tileArgs, gridArgs, contactSheet } from '../src/generate/fit.js';
 
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
 const noKeys = Object.fromEntries(['openai', 'google', 'stability', 'replicate', 'fal', 'runway', 'luma', 'comfyui', 'a1111', 'custom'].map((k) => [k, '']));
@@ -147,4 +147,25 @@ test('shotList gives distinct looks for a subject; autoMove cycles', () => {
   assert.throws(() => shotList('  '), /no subject/);
   assert.equal(autoMove(0), 'push-in');
   assert.ok(MOVES[autoMove(7)]);
+});
+
+test('review sheet: tile/grid builders and a real sheet with a padded last row', async (t) => {
+  assert.deepEqual(tileArgs({ input: 'a.mp4', output: 't.png', tile: 200, at: 1.5 }).slice(0, 2), ['-ss', '1.5']);
+  assert.match(tileArgs({ input: 'a.png', output: 't.png' }).join(' '), /force_original_aspect_ratio=decrease.*pad=360:360/);
+  assert.match(gridArgs({ list: 'l.txt', output: 's.jpg', cols: 3, rows: 2 }).join(' '), /tile=3x2/);
+  if (!hasFfmpeg) return t.skip('no ffmpeg');
+  const dir = await mkdtemp(path.join(tmpdir(), 'sps-sheet-'));
+  try {
+    const files = [];
+    for (const [i, size] of ['640x360', '360x640', '400x400'].entries()) {
+      const f = path.join(dir, `${i}.png`);
+      spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `testsrc=size=${size}`, '-frames:v', '1', f]);
+      files.push(f);
+    }
+    const out = await contactSheet(files, path.join(dir, 'sheet.jpg'), { tile: 100, cols: 2 });
+    const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', out]).stdout.toString().trim();
+    assert.equal(probe, '224,224', '2×2 tiles of 100 px + 8 px padding + 2×8 px margin');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

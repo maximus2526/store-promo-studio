@@ -43,3 +43,52 @@ export function ffmpeg(args) {
     p.on('close', (c) => (c === 0 ? resolve() : reject(new Error(`ffmpeg failed (${c}): ${err.slice(-300)}`))));
   });
 }
+
+// One frame per file, letterboxed into a tile (videos: the frame at 40 %).
+export function tileArgs({ input, output, tile = 360, at = 0 }) {
+  const vf = `scale=${tile}:${tile}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${tile}:${tile}:(ow-iw)/2:(oh-ih)/2:color=0x111111`;
+  return [...(at > 0 ? ['-ss', String(at)] : []), '-i', input, '-vf', vf, '-frames:v', '1', output];
+}
+
+// grid of tiles (concat list of images) → one JPEG
+export function gridArgs({ list, output, cols, rows }) {
+  return ['-f', 'concat', '-safe', '0', '-i', list, '-vf', `tile=${cols}x${rows}:padding=8:margin=8:color=0x111111`, '-frames:v', '1', '-q:v', '3', output];
+}
+
+const durationOf = (file) =>
+  new Promise((resolve) => {
+    const p = spawn('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]);
+    let out = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.on('error', () => resolve(0));
+    p.on('close', () => resolve(Number(out.trim()) || 0));
+  });
+
+// Review sheet of everything generated: one tile per file, `cols` per row.
+export async function contactSheet(files, output, { tile = 360, cols = 4 } = {}) {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  if (!files.length) throw new Error('sheet: nothing to put on it');
+  const dir = await mkdtemp(path.join(tmpdir(), 'sps-sheet-'));
+  try {
+    const tiles = [];
+    for (const [i, f] of files.entries()) {
+      const t = path.join(dir, `t${String(i).padStart(3, '0')}.png`);
+      const at = /\.(mp4|webm|mov)$/i.test(f) ? (await durationOf(f)) * 0.4 : 0;
+      await ffmpeg(tileArgs({ input: f, output: t, tile, at }));
+      tiles.push(t);
+    }
+    const c = Math.min(cols, tiles.length);
+    const rows = Math.ceil(tiles.length / c);
+    // pad the last row with blank tiles so tile= gets a full grid
+    while (tiles.length < c * rows) tiles.push(tiles[0].replace(/t000\.png$/, 'blank.png'));
+    if (tiles.at(-1).endsWith('blank.png')) await ffmpeg(['-f', 'lavfi', '-i', `color=c=0x111111:s=${tile}x${tile}`, '-frames:v', '1', path.join(dir, 'blank.png')]);
+    const list = path.join(dir, 'list.txt');
+    await writeFile(list, tiles.map((t) => `file '${t.replace(/'/g, "'\\''")}'`).join('\n'));
+    await ffmpeg(gridArgs({ list, output, cols: c, rows }));
+    return output;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}

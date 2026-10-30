@@ -288,8 +288,9 @@ node cli.js generate my-store --provider kenburns --image work/my-store/gen/<fil
 - `--fit reels|portrait|square|landscape` cover-crops the result to a project format (aspect follows it unless `--aspect` is given); originals go to `gen/raw/`.
 - `--provider auto`, `--fallback a,b`, and automatic retries with backoff (`--retries`, default 2) for rate limits, 5xx and timeouts. Permanent errors (bad key) fail fast.
 - `--auto [n]` writes the shot list for you: hero, lifestyle, macro detail, flat lay, white studio, cinematic, UGC, ad banner (n ≤ 8) for the product / site / brand of the project. `--auto --kind video` then animates the stills generated so far, each with a different camera move.
+- `--review` builds `gen/sheet.jpg`, one tile per generated file (clips: a frame at 40 %), to pick the keepers at a glance.
 - `--dry` prints every job, its final prompt and the provider chain without calling anything; `--history` lists what the project has generated.
-- The Studio «Assets» tab has the same fields: provider auto, photo look, camera move, crop to format, several prompts at once.
+- The Studio «Assets» tab has the same fields: provider auto, photo look, camera move, crop to format (the proportions follow it), several prompts at once, plus «Авто-шот-ліст», «Перевірити без генерації» (dry run, shows the plan) and «Лист огляду».
 
 Keys come from environment variables or `providers.local.json` (git-ignored; template in `providers.local.example.json`). A project can also list jobs to run with a plain `node cli.js generate <project>`:
 

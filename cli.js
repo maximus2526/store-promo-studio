@@ -65,6 +65,7 @@ const { positionals, values: o } = parseArgs({
     auto: { type: 'string' },
     dry: { type: 'boolean', default: false },
     history: { type: 'boolean', default: false },
+    review: { type: 'boolean', default: false },
     style: { type: 'string' },
     genre: { type: 'string' },
     motion: { type: 'string' },
@@ -220,7 +221,9 @@ const PROJECT_FORMAT = P ? resolveConfig(JSON.parse(await readFile(P.file, 'utf8
 const WORK = P?.work;
 const videoFile = (fmt) => (WORK ? path.join(WORK, fmt && fmt !== PROJECT_FORMAT ? `video-${fmt}.mp4` : 'video.mp4') : null);
 const VIDEO = P && videoFile(FORMAT);
-const AUDIO = WORK && path.join(WORK, 'audio.wav');
+// one soundtrack per format, like the video: timings can differ between cuts,
+// so rendering a second format must not overwrite the main one's audio
+const AUDIO = WORK && path.join(WORK, FORMAT && FORMAT !== PROJECT_FORMAT ? `audio-${FORMAT}.wav` : 'audio.wav');
 const OUTFILE = P && path.resolve(ROOT, o.out || `out/${P.config.name}${FORMAT === PROJECT_FORMAT ? '' : `-${FORMAT}`}.mp4`);
 const outForFormat = (fmt) => path.resolve(ROOT, `out/${P.config.name}${fmt === PROJECT_FORMAT ? '' : `-${fmt}`}.mp4`);
 
@@ -495,7 +498,9 @@ async function mux() {
   // audio() already looped/trimmed the project's own track (audio.track or
   // media music) into AUDIO; only an explicit --audio bypasses it
   const track = o.audio ? path.resolve(o.audio) : AUDIO;
-  await stat(track);
+  await stat(track).catch(() => {
+    throw new Error(`no soundtrack for ${FORMAT}: run "node cli.js audio ${P.config.name}${FORMAT !== PROJECT_FORMAT ? ` --format ${FORMAT}` : ''}" first (or pass --audio file)`);
+  });
   await stat(VIDEO);
   const from = num('from', 0, { min: 0 });
   const dur = num('to', timeline.DURATION, { min: 0 }) - from;
@@ -796,6 +801,16 @@ async function generate() {
     return;
   }
   const outDir = path.join(WORK, 'gen');
+  if (o.review) {
+    // one review sheet of everything generated so far (videos: a frame at 40 %)
+    const { contactSheet } = await import('./src/generate/fit.js');
+    const items = JSON.parse(await readFile(path.join(outDir, 'manifest.json'), 'utf8').catch(() => '{"items":[]}')).items;
+    const files = [];
+    for (const it of items) if (await stat(path.join(outDir, it.file)).then(() => true, () => false)) files.push(path.join(outDir, it.file));
+    if (!files.length) return console.log('Nothing generated yet.');
+    const out = await contactSheet(files, path.join(outDir, 'sheet.jpg'));
+    return console.log(`✓ ${rel(out)} — ${files.length} file(s), in the order of manifest.json`);
+  }
   if (o.history) {
     const items = JSON.parse(await readFile(path.join(outDir, 'manifest.json'), 'utf8').catch(() => '{"items":[]}')).items;
     if (!items.length) return console.log('Nothing generated yet.');

@@ -491,9 +491,10 @@ function tabAssets(el, p, C, reload) {
         <div class="grid g2"><label class="f"><span>Вихідне зображення (фото→відео / фото→фото)</span><select id="g-image"><option value="">—</option>${p.gen.filter((g) => /\.(png|jpe?g|webp)$/i.test(g.file)).map((g) => `<option value="${esc(g.file)}">${esc(g.file.split('/').pop())}</option>`).join('')}</select></label>
           <label class="f" id="g-wf-box"><span>ComfyUI workflow (<a href="#/system">усі</a>)</span><select id="g-wf"><option value="">— за замовчуванням з налаштувань —</option></select></label></div>
         <label class="f"><span><input type="checkbox" id="g-import" /> Додати все згенероване в монтаж (${esc(p.name)}-media)</span></label>
-        <button class="btn primary" id="g-go">Згенерувати</button>
+        <div class="row"><button class="btn primary" id="g-go">Згенерувати</button><button class="btn" id="g-auto" title="Шот-ліст із назви товару / сайту (промпт, якщо є, стає темою); для відео — оживити вже згенеровані фото">Авто-шот-ліст (кількість)</button><button class="btn" id="g-dry">Перевірити без генерації</button></div>
+        <pre id="g-plan" class="hint" hidden style="white-space:pre-wrap;max-height:260px;overflow:auto"></pre>
         <div id="g-comfy" hidden style="margin-top:14px"></div></div>
-      <div class="card"><h2>Згенеровано</h2><div class="thumbs">${p.gen.map((g) => /\.(mp4|webm|mov)$/i.test(g.file) ? `<figure><video src="/${esc(g.file)}" muted loop onmouseenter="this.play()" onmouseleave="this.pause()"></video><figcaption>${esc(g.file.split('/').pop())}</figcaption></figure>` : `<a href="/${esc(g.file)}" target="_blank"><img src="/${esc(g.file)}" loading="lazy" /></a>`).join('') || '<div class="hint">Поки порожньо</div>'}</div></div>
+      <div class="card"><h2>Згенеровано</h2>${p.gen.length ? `<div class="row" style="margin-bottom:8px"><button class="btn small" id="g-sheet">Лист огляду</button>${p.genSheet?.[0] ? `<a class="btn small" href="/${esc(p.genSheet[0].file)}?v=${Date.now()}" target="_blank">Відкрити лист</a>` : ''}</div>` : ''}<div class="thumbs">${p.gen.map((g) => /\.(mp4|webm|mov)$/i.test(g.file) ? `<figure><video src="/${esc(g.file)}" muted loop onmouseenter="this.play()" onmouseleave="this.pause()"></video><figcaption>${esc(g.file.split('/').pop())}</figcaption></figure>` : `<a href="/${esc(g.file)}" target="_blank"><img src="/${esc(g.file)}" loading="lazy" /></a>`).join('') || '<div class="hint">Поки порожньо</div>'}</div></div>
     </div>
     <div class="grid"><div class="card brand-kit"><h2>Брендкіт сайту</h2>${bk ? brandKitHtml(bk, p) : '<p class="hint">Ще не знято. Брендкіт (логотип, кольори, шрифти) збирається під час захоплення сайту.</p>'}
       ${p.mode !== 'media' ? `<div class="row" style="margin-top:10px"><button class="btn" id="b-cap">Перезахопити сайт</button><button class="btn" id="b-use">Використати брендкіт як стиль</button></div>` : ''}</div>
@@ -521,10 +522,17 @@ function tabAssets(el, p, C, reload) {
   syncComfy();
   syncKind();
   api('GET', '/comfy/workflows').then((w) => ((workflows = w), syncComfy())).catch(() => {});
-  el.querySelector('#g-go').onclick = guard(async () => {
-    const args = ['--provider', prov.value, '--kind', kind.value, `--prompt=${el.querySelector('#g-prompt').value.split('\n').map((x) => x.trim()).filter(Boolean).join(' | ')}`, '--aspect', el.querySelector('#g-aspect').value, '--count', el.querySelector('#g-count').value];
+  const genArgs = ({ auto = false } = {}) => {
+    const prompt = el.querySelector('#g-prompt').value.split('\n').map((x) => x.trim()).filter(Boolean).join(' | ');
+    // cropping to a format: generate in that format's proportions, not crop a 16:9 picture down to 9:16
+    const fitTo = el.querySelector('#g-fit').value;
+    const aspect = { reels: '9:16', portrait: '4:5', square: '1:1', landscape: '16:9' }[fitTo] || el.querySelector('#g-aspect').value;
+    const args = ['--provider', prov.value, '--kind', kind.value, '--aspect', aspect];
+    if (auto) args.push('--auto', el.querySelector('#g-count').value);
+    else args.push('--count', el.querySelector('#g-count').value);
+    if (prompt) args.push(`--prompt=${prompt}`);
     const look = el.querySelector('#g-look').value;
-    if (look && kind.value === 'image') args.push('--look', look);
+    if (look && kind.value === 'image' && !auto) args.push('--look', look);
     const move = el.querySelector('#g-move').value;
     if (move && kind.value === 'video') args.push('--move', move);
     const fit = el.querySelector('#g-fit').value;
@@ -533,12 +541,37 @@ function tabAssets(el, p, C, reload) {
     if (m) args.push('--model', m);
     if (kind.value === 'video') args.push('--duration', el.querySelector('#g-dur').value);
     const img = el.querySelector('#g-image').value;
-    if (img) args.push('--image', img);
+    if (img && !auto) args.push('--image', img);
     const wf = el.querySelector('#g-wf').value;
     if (wf) args.push('--workflow', wf);
     if (el.querySelector('#g-import').checked) args.push('--import');
-    const job = await runJob(p.name, 'generate', args);
-    watchDone(job.id, reload);
+    return args;
+  };
+  el.querySelector('#g-sheet')?.addEventListener('click', guard(async () => watchDone((await runJob(p.name, 'generate', ['--review'])).id, reload)));
+  const plan = el.querySelector('#g-plan');
+  const aspectSel = el.querySelector('#g-aspect');
+  const fitSel = el.querySelector('#g-fit');
+  const syncAspect = () => {
+    const r = { reels: '9:16', portrait: '4:5', square: '1:1', landscape: '16:9' }[fitSel.value];
+    if (r) aspectSel.value = r;
+    aspectSel.disabled = !!r;
+  };
+  fitSel.onchange = syncAspect;
+  syncAspect();
+  el.querySelector('#g-go').onclick = guard(async () => watchDone((await runJob(p.name, 'generate', genArgs())).id, reload));
+  el.querySelector('#g-auto').onclick = guard(async () => watchDone((await runJob(p.name, 'generate', genArgs({ auto: true }))).id, reload));
+  // dry run: same job with --dry, its log is the plan (prompts + provider chain)
+  el.querySelector('#g-dry').onclick = guard(async () => {
+    const useAuto = !el.querySelector('#g-prompt').value.trim() || confirm('Перевірити авто-шот-ліст? (Скасувати — перевірити ваш промпт)');
+    const job = await runJob(p.name, 'generate', [...genArgs({ auto: useAuto }), '--dry'].filter((a) => a !== '--import'));
+    plan.hidden = false;
+    plan.textContent = '…';
+    const es = new EventSource(`/api/jobs/${job.id}/events`);
+    es.onmessage = (e) => {
+      const j = JSON.parse(e.data).job;
+      plan.textContent = (j.lines || []).join('\n');
+      if (['done', 'failed', 'stopped'].includes(j.status)) es.close();
+    };
   });
   el.querySelector('#b-cap')?.addEventListener('click', guard(async () => watchDone((await runJob(p.name, 'capture', ['--recapture'])).id, reload)));
   el.querySelector('#b-use')?.addEventListener('click', guard(async () => {
