@@ -117,7 +117,7 @@ A media project can be cut to a voiceover instead of the beat:
 - **End card:** `media.end: { start, end }`, `endImage` (a file in `media/`), `endLines`, `handle`; `media.intro: false` and `media.progress: false` hide the intro title and the story bars.
 - **Voice:** `audio.voice: { file, offset, musicGain, gain }` (file relative to `work/<name>/`) is mixed over the soundtrack in the `audio` step; the music ducks under the voice (sidechain). A long end card keeps the music going under a spoken call to action.
 
-`work/ranger70/build_reel.py` is a complete example: Higgs TTS voiceover, FLUX.2 klein scenes, Wan 2.2 clips and product photos cut into a 55 s reel.
+A small script in `work/<name>/` can chain these steps, for example a Higgs TTS voiceover, FLUX.2 klein scenes, Wan 2.2 clips and product photos cut into a 55 s reel.
 
 ## Project config
 
@@ -429,3 +429,7 @@ docker compose run --rm studio node cli.js all my-store --no-window
 Output folders are git-ignored: `work/<name>/` holds the captures and intermediates, `out/<name>.mp4` is the final video. `social.local.json` and `.env*` are ignored too.
 
 **Note:** capturing the main store adds one product to the cart inside the headless browser session, so the side cart can be filmed. No order is created. WooCommerce may keep that guest cart on the server for a while (~48 h). Analytics and ad pixels (Google Analytics/Tag Manager, Meta pixel, Hotjar, Clarity, TikTok…) are blocked during capture, so the visit and the add-to-cart don't show up in the store's statistics.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

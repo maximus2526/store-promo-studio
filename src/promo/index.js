@@ -130,7 +130,7 @@ export async function runPromo(opts = {}) {
   if (Number(config.size) !== 1280) throw new Error('promo: config.size must be 1280 (Prom maximum)');
   const feedFile = opts.feed || 'work/promo-pilot/feed.json';
   const { products, source } = await loadProducts(feedFile, opts);
-  const outDir = path.resolve(ROOT, opts.outDir || 'out/promo/trailgear');
+  const outDir = path.resolve(ROOT, opts.outDir || 'out/promo');
   const cacheDir = path.join(ROOT, 'work/promo/cache');
   const workers = Math.max(1, Math.min(8, Number(opts.workers) || 4));
 
