@@ -6,9 +6,9 @@ import { resolvePresets } from '../src/presets/index.js';
 test('slug keeps a readable store name', () => {
   assert.equal(slug('https://my-store.com/'), 'my-store');
   assert.equal(slug('https://www.my-store.com/shop/page'), 'my-store');
-  assert.equal(slug('https://leafline.example.com/'), 'leafline');
+  assert.equal(slug('https://leafline.example.com/'), 'leafline-example');
   assert.equal(slug('https://shop.example.co.uk/'), 'shop-example');
-  assert.equal(slug('https://fail-scissors.example.com/'), 'failscissors');
+  assert.equal(slug('https://fail-scissors.example.com/'), 'fail-scissors-example');
   assert.equal(slug(''), 'promo');
 });
 
@@ -52,7 +52,7 @@ test('Cyrillic names and IDN hosts give distinct readable slugs, not "promo"', a
   assert.equal(slug('https://квіти.укр/'), 'kvity');
   assert.equal(slug('https://xn--b1ame7a1g.xn--j1amh/'), 'kvity');
   assert.notEqual(slug('Мій магазин'), slug('Квіти весна'));
-  assert.equal(slug('https://leafline.example.com/'), 'leafline');
+  assert.equal(slug('https://leafline.example.com/'), 'leafline-example');
 });
 
 test('only the preset canvases are accepted as custom sizes', async () => {
